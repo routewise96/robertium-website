@@ -20,14 +20,15 @@ function pathStartsWith(prefix: string): boolean {
 const isHome = current === 'home' || pathname === '/' || pathname === '';
 const isPredictions = current === 'predictions' || pathStartsWith('/predictions');
 
-const exploreKeys = new Set(['hypotheses', 'drugs', 'case-studies', 'digest']);
+const exploreKeys = new Set(['hypotheses', 'drugs', 'case-studies', 'digest', 'phyto']);
 const exploreActive =
   exploreKeys.has(current) ||
   pathStartsWith('/hypotheses') ||
   pathStartsWith('/hypothesis') ||
   pathStartsWith('/drugs') ||
   pathStartsWith('/case-studies') ||
-  pathStartsWith('/digest');
+  pathStartsWith('/digest') ||
+  pathStartsWith('/phyto');
 
 const researchKeys = new Set(['method', 'api', 'openapi']);
 const researchActive =
@@ -77,6 +78,10 @@ function activePage(slug: string, prefix: string): boolean {
           <a href="/digest" role="menuitem" data-active={activePage('digest', '/digest') ? 'true' : undefined}>
             <span class="nav-item__label">Digest</span>
             <span class="nav-item__hint">What's worth looking at this week</span>
+          </a>
+          <a href="/phyto" role="menuitem" data-active={activePage('phyto', '/phyto') ? 'true' : undefined}>
+            <span class="nav-item__label">Phytosanitary</span>
+            <span class="nav-item__hint">Vector-mediated links between quarantine plant pathogens</span>
           </a>
         </div>
       </details>
