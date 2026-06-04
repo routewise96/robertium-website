@@ -2,7 +2,7 @@
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
-import { getLangFromUrl, localeLang, locales, localizedPath, stripLocale } from '../i18n/utils';
+import { getLangFromUrl, localeLang, locales, localizedPath, stripLocale, defaultLocale } from '../i18n/utils';
 
 interface Props {
   title: string;
@@ -27,13 +27,21 @@ const {
 
 // Derive the document language from the URL prefix unless explicitly overridden.
 const locale = getLangFromUrl(Astro.url);
-const htmlLang = lang ?? localeLang[locale];
+const canonPath = stripLocale(Astro.url.pathname);
 
-const canonicalURL = canonical ?? new URL(Astro.url.pathname, Astro.site).toString();
+// A fallback page serves EN content under a non-EN prefix — that's every page
+// EXCEPT the really-translated phyto pages (which pass hreflang and own real
+// localized routes). With fallbackType:'rewrite' such a URL returns English
+// directly, so it must read as English and canonical to the un-prefixed EN path.
+const isFallback = !hreflang && locale !== defaultLocale;
+const htmlLang = lang ?? (isFallback ? localeLang[defaultLocale] : localeLang[locale]);
+
+// Translated pages keep a self-canonical; fallback pages point at the EN path.
+const canonicalURL =
+  canonical ?? new URL(hreflang ? Astro.url.pathname : canonPath, Astro.site).toString();
 const ogImageURL = new URL(ogImage, Astro.site).toString();
 
-// hreflang alternates: the same content path under each locale + x-default → EN.
-const canonPath = stripLocale(Astro.url.pathname);
+// hreflang alternates: only for really-translated pages. x-default → EN.
 const alternates = hreflang
   ? locales.map((loc) => ({
       lang: localeLang[loc],
