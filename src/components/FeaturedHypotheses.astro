@@ -1,6 +1,7 @@
 ---
 import fs from 'node:fs';
 import path from 'node:path';
+import { getLangFromUrl, useTranslations, localizedPath } from '../i18n/utils';
 
 interface Hypothesis {
   id: number;
@@ -93,30 +94,42 @@ function pickDiverse(pool: Hypothesis[]): Hypothesis[] {
 
 const featured = pickDiverse(cleanCrossDomain);
 
-const DOMAIN_LABEL: Record<string, string> = {
-  als: 'ALS',
-  alzheimer: "Alzheimer's",
-  depression: 'depression',
-  epilepsy: 'epilepsy',
-  glioblastoma: 'glioblastoma',
-  pancreatic_cancer: 'pancreatic cancer',
-};
+const locale = getLangFromUrl(Astro.url);
+const t = useTranslations(locale);
 
 const VOWELS = new Set(['a', 'e', 'i', 'o', 'u']);
 const article = (word: string) => (VOWELS.has(word.charAt(0).toLowerCase()) ? 'an' : 'a');
 
-function fixVerb(predicate: string): string {
-  const p = predicate.replace(/_/g, ' ');
-  // "associated with" → "is associated with" (the only predicate that needs a copula)
-  if (p === 'associated with') return 'is associated with';
-  return p;
+// Localized disease-domain label (falls back to the de-underscored code).
+function domainLabel(code: string | null): string {
+  const c = code ?? '';
+  const key = `home.featuredDomains.${c}`;
+  const v = t(key);
+  return v === key ? c.replace(/_/g, ' ') : v;
+}
+
+// Localized predicate verb. EN has no predicate map, so it falls back to the raw
+// (de-underscored) predicate with the "associated with" → "is associated with" fix.
+function fixVerb(p: string): string {
+  return p.replace(/_/g, ' ') === 'associated with' ? 'is associated with' : p.replace(/_/g, ' ');
+}
+function predWord(pred: string): string {
+  const key = `home.featuredPredicates.${pred}`;
+  const v = t(key);
+  return v === key ? fixVerb(pred) : v;
 }
 
 function summary(h: Hypothesis): string {
-  const drugLabel = DOMAIN_LABEL[h.drug_domain ?? ''] ?? (h.drug_domain ?? '').replace(/_/g, ' ');
-  const ab = fixVerb(h.predicate_ab ?? 'modulates');
-  const bc = fixVerb(h.predicate_bc ?? 'is associated with');
-  return `Suggests ${h.drug} (${article(drugLabel)} ${drugLabel} drug) ${ab} ${h.mediator}, which ${bc} ${h.outcome}.`;
+  const domain = domainLabel(h.drug_domain);
+  return t('home.featuredSummary', {
+    drug: h.drug,
+    art: article(domain),
+    domain,
+    ab: predWord(h.predicate_ab ?? 'modulates'),
+    mediator: h.mediator,
+    bc: predWord(h.predicate_bc ?? 'associated_with'),
+    outcome: h.outcome,
+  });
 }
 ---
 <section class="section section--gray" id="featured">
@@ -127,15 +140,14 @@ function summary(h: Hypothesis): string {
           <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
         </svg>
       </div>
-      <h2>Featured hypotheses</h2>
+      <h2>{t('home.featuredH2')}</h2>
     </div>
     <p class="featured-intro">
-      Top cross-domain candidates with no prior direct evidence linking drug to outcome —
-      surfaced through shared molecular mediators. Each card links to the full evidence chain.
+      {t('home.featuredIntro')}
     </p>
     <div class="featured-grid">
       {featured.map((h) => (
-        <a class="featured-card" href={`/hypotheses?id=${h.id}`}>
+        <a class="featured-card" href={`${localizedPath(locale, '/hypotheses')}?id=${h.id}`}>
           <div class="featured-chain">
             <span class="featured-node featured-node--drug">{h.drug}</span>
             <span class="featured-arrow">→</span>
@@ -144,25 +156,25 @@ function summary(h: Hypothesis): string {
             <span class="featured-node featured-node--outcome">{h.outcome}</span>
           </div>
           <div class="featured-domains">
-            <span class="featured-domain-tag">{(h.drug_domain ?? '').replace('_', ' ')}</span>
+            <span class="featured-domain-tag">{domainLabel(h.drug_domain)}</span>
             <span class="featured-arrow featured-arrow--small">→</span>
-            <span class="featured-domain-tag">{(h.outcome_domain ?? '').replace('_', ' ')}</span>
+            <span class="featured-domain-tag">{domainLabel(h.outcome_domain)}</span>
             {h.mediator_type && (
-              <span class="featured-meta">via {h.mediator_type}</span>
+              <span class="featured-meta">{t('home.featuredVia')} {h.mediator_type}</span>
             )}
           </div>
           <p class="featured-summary">{summary(h)}</p>
           <div class="featured-footer">
-            <span class="featured-score">score {((h.outreach_score ?? h.score) ?? 0).toFixed(3)}</span>
+            <span class="featured-score">{t('home.featuredScore')} {((h.outreach_score ?? h.score) ?? 0).toFixed(3)}</span>
             <span class="featured-evidence">
-              {h.ab_count ?? 0} + {h.bc_count ?? 0} evidence papers
+              {t('home.featuredEvidence', { a: h.ab_count ?? 0, b: h.bc_count ?? 0 })}
             </span>
           </div>
         </a>
       ))}
     </div>
     <p class="featured-cta">
-      <a href="/hypotheses">Browse the full catalog →</a>
+      <a href={localizedPath(locale, '/hypotheses')}>{t('home.featuredCta')}</a>
     </p>
   </div>
 </section>

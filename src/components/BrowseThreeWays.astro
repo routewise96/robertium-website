@@ -2,50 +2,41 @@
 // Three-way entry into the catalog: by disease (catalog), by drug, and by
 // prediction status (prospective tracking leaderboard). Lives on the
 // homepage between PredictionsBanner and FeaturedHypotheses.
+import { getLangFromUrl, useTranslations, localizedPath } from '../i18n/utils';
+const locale = getLangFromUrl(Astro.url);
+const t = useTranslations(locale);
 ---
 
 <section class="browse-three">
   <div class="container">
-    <p class="browse-three__eyebrow">EXPLORE</p>
-    <h2 class="browse-three__heading">Browse three ways</h2>
+    <p class="browse-three__eyebrow">{t('home.browseEyebrow')}</p>
+    <h2 class="browse-three__heading">{t('home.browseHeading')}</h2>
     <p class="browse-three__lede">
-      Same 1,618 outreach-quality hypotheses, three different lenses.
+      {t('home.browseLede')}
     </p>
     <ul class="browse-three__grid">
       <li>
-        <a href="/hypotheses/" class="browse-three__card">
-          <span class="browse-three__tag">By disease</span>
-          <h3>Hypothesis catalog</h3>
-          <p>
-            The full table grouped by therapeutic domain. Filter by quality
-            tier, literature status, clinical trial status. Best when you
-            already know which indication you are exploring.
-          </p>
-          <span class="browse-three__cta">Open catalog →</span>
+        <a href={localizedPath(locale, '/hypotheses/')} class="browse-three__card">
+          <span class="browse-three__tag">{t('home.browseC1Tag')}</span>
+          <h3>{t('home.browseC1H')}</h3>
+          <p>{t('home.browseC1P')}</p>
+          <span class="browse-three__cta">{t('home.browseC1Cta')}</span>
         </a>
       </li>
       <li>
-        <a href="/drugs/" class="browse-three__card">
-          <span class="browse-three__tag">By drug</span>
-          <h3>Drug index</h3>
-          <p>
-            411 unique drugs. Click any drug to see every hypothesis it
-            appears in across all disease domains, plus the registered
-            ClinicalTrials.gov record for each pair.
-          </p>
-          <span class="browse-three__cta">Open drug index →</span>
+        <a href={localizedPath(locale, '/drugs/')} class="browse-three__card">
+          <span class="browse-three__tag">{t('home.browseC2Tag')}</span>
+          <h3>{t('home.browseC2H')}</h3>
+          <p>{t('home.browseC2P')}</p>
+          <span class="browse-three__cta">{t('home.browseC2Cta')}</span>
         </a>
       </li>
       <li>
-        <a href="/predictions/" class="browse-three__card">
-          <span class="browse-three__tag">By prediction status</span>
-          <h3>Prospective tracking</h3>
-          <p>
-            Live leaderboard of Robertium-surfaced hypotheses, ordered by
-            how much new PubMed evidence has emerged since they were
-            frozen. Where the methodology is being put to the test.
-          </p>
-          <span class="browse-three__cta">Open leaderboard →</span>
+        <a href={localizedPath(locale, '/predictions/')} class="browse-three__card">
+          <span class="browse-three__tag">{t('home.browseC3Tag')}</span>
+          <h3>{t('home.browseC3H')}</h3>
+          <p>{t('home.browseC3P')}</p>
+          <span class="browse-three__cta">{t('home.browseC3Cta')}</span>
         </a>
       </li>
     </ul>

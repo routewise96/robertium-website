@@ -16,33 +16,31 @@ const data = JSON.parse(fs.readFileSync(dataPath, 'utf-8')) as {
 };
 const m = data.metadata;
 const frozenDate = new Date(m.frozen_at).toISOString().slice(0, 10);
+import { getLangFromUrl, useTranslations, localizedPath } from '../i18n/utils';
+const locale = getLangFromUrl(Astro.url);
+const t = useTranslations(locale);
 ---
 <section class="pb-banner">
   <div class="container">
     <div class="pb-grid">
       <div class="pb-text">
-        <p class="pb-eyebrow">Live tracking leaderboard</p>
-        <h2 class="pb-heading">We make our predictions public.</h2>
-        <p class="pb-body">
-          On <strong>{frozenDate}</strong> we froze <strong>{m.total.toLocaleString()}</strong> drug
-          repurposing hypotheses and committed them to a public, append-only ledger. Every
-          month we re-query PubMed and ClinicalTrials.gov, then publish whether each one
-          has gained literature support. No retrospective edits.
-        </p>
-        <a href="/predictions" class="pb-cta">See the live tracking leaderboard →</a>
+        <p class="pb-eyebrow">{t('home.bannerEyebrow')}</p>
+        <h2 class="pb-heading">{t('home.bannerHeading')}</h2>
+        <p class="pb-body" set:html={t('home.bannerBody', { date: frozenDate, total: m.total.toLocaleString() })}></p>
+        <a href={localizedPath(locale, '/predictions')} class="pb-cta">{t('home.bannerCta')}</a>
       </div>
       <div class="pb-stats">
         <div class="pb-stat pb-stat--strong">
           <span class="pb-stat-num">{m.strong_support}</span>
-          <span class="pb-stat-label">Strong support</span>
+          <span class="pb-stat-label">{t('home.bannerStatStrong')}</span>
         </div>
         <div class="pb-stat pb-stat--partial">
           <span class="pb-stat-num">{m.partial_support}</span>
-          <span class="pb-stat-label">Partial support</span>
+          <span class="pb-stat-label">{t('home.bannerStatPartial')}</span>
         </div>
         <div class="pb-stat">
           <span class="pb-stat-num">{m.total_new_pmids}</span>
-          <span class="pb-stat-label">New PMIDs since freeze</span>
+          <span class="pb-stat-label">{t('home.bannerStatNewPmids')}</span>
         </div>
       </div>
     </div>

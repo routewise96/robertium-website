@@ -59,7 +59,7 @@ const isPhytoLanding =
 ---
 <header class="site-header">
   <div class="container">
-    <a href="/" class="logo" aria-label="Robertium home">
+    <a href={localizedPath(locale, '/')} class="logo" aria-label="Robertium home">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="6" r="2"/><circle cx="20" cy="6" r="2"/><circle cx="4" cy="18" r="2"/><circle cx="20" cy="18" r="2"/><line x1="9.5" y1="10.5" x2="5.5" y2="7.5"/><line x1="14.5" y1="10.5" x2="18.5" y2="7.5"/><line x1="9.5" y1="13.5" x2="5.5" y2="16.5"/><line x1="14.5" y1="13.5" x2="18.5" y2="16.5"/></svg>
       <span>Robertium</span>
     </a>
@@ -71,7 +71,7 @@ const isPhytoLanding =
     </button>
 
     <nav id="site-nav-panel" class="site-nav" aria-label="Main navigation" data-nav-panel>
-      <a href="/" data-active={isHome ? 'true' : undefined} aria-current={isHome ? 'page' : undefined}>{t('nav.home')}</a>
+      <a href={localizedPath(locale, '/')} data-active={isHome ? 'true' : undefined} aria-current={isHome ? 'page' : undefined}>{t('nav.home')}</a>
 
       <details class="nav-group" data-active={exploreActive ? 'true' : undefined} data-nav-group>
         <summary aria-haspopup="true">
@@ -79,19 +79,19 @@ const isPhytoLanding =
           <svg class="nav-group__caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </summary>
         <div class="nav-dropdown" role="menu">
-          <a href="/hypotheses" role="menuitem" data-active={activePage('hypotheses', '/hypotheses') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/hypotheses')} role="menuitem" data-active={activePage('hypotheses', '/hypotheses') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.hypotheses')}</span>
             <span class="nav-item__hint">{t('nav.hypothesesHint')}</span>
           </a>
-          <a href="/drugs" role="menuitem" data-active={activePage('drugs', '/drugs') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/drugs')} role="menuitem" data-active={activePage('drugs', '/drugs') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.drugs')}</span>
             <span class="nav-item__hint">{t('nav.drugsHint')}</span>
           </a>
-          <a href="/case-studies" role="menuitem" data-active={activePage('case-studies', '/case-studies') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/case-studies')} role="menuitem" data-active={activePage('case-studies', '/case-studies') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.caseStudies')}</span>
             <span class="nav-item__hint">{t('nav.caseStudiesHint')}</span>
           </a>
-          <a href="/digest" role="menuitem" data-active={activePage('digest', '/digest') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/digest')} role="menuitem" data-active={activePage('digest', '/digest') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.digest')}</span>
             <span class="nav-item__hint">{t('nav.digestHint')}</span>
           </a>
@@ -118,7 +118,7 @@ const isPhytoLanding =
         </div>
       </details>
 
-      <a href="/predictions" data-active={isPredictions ? 'true' : undefined} aria-current={isPredictions ? 'page' : undefined}>{t('nav.predictions')}</a>
+      <a href={localizedPath(locale, '/predictions')} data-active={isPredictions ? 'true' : undefined} aria-current={isPredictions ? 'page' : undefined}>{t('nav.predictions')}</a>
 
       <details class="nav-group" data-active={researchActive ? 'true' : undefined} data-nav-group>
         <summary aria-haspopup="true">
@@ -126,15 +126,15 @@ const isPhytoLanding =
           <svg class="nav-group__caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </summary>
         <div class="nav-dropdown" role="menu">
-          <a href="/method" role="menuitem" data-active={activePage('method', '/method') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/method')} role="menuitem" data-active={activePage('method', '/method') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.methodology')}</span>
             <span class="nav-item__hint">{t('nav.methodologyHint')}</span>
           </a>
-          <a href="/api" role="menuitem" data-active={current === 'api' && !pathStartsWith('/openapi') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/api')} role="menuitem" data-active={current === 'api' && !pathStartsWith('/openapi') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.apiRef')}</span>
             <span class="nav-item__hint">{t('nav.apiRefHint')}</span>
           </a>
-          <a href="/openapi" role="menuitem" data-active={pathStartsWith('/openapi') ? 'true' : undefined}>
+          <a href={localizedPath(locale, '/openapi')} role="menuitem" data-active={pathStartsWith('/openapi') ? 'true' : undefined}>
             <span class="nav-item__label">{t('nav.openapi')}</span>
             <span class="nav-item__hint">{t('nav.openapiHint')}</span>
           </a>
