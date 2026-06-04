@@ -4,6 +4,15 @@ import sitemap from '@astrojs/sitemap';
 export default defineConfig({
   site: 'https://robertium.com',
   output: 'static',
+  i18n: {
+    defaultLocale: 'en',
+    locales: ['en', 'fr', 'ru', 'es', 'zh'],
+    routing: {
+      prefixDefaultLocale: false, // EN stays at root: /, /hypothesis, /drugs… unchanged
+    },
+    // Any non-EN URL without its own localized page serves the EN page (no 404).
+    fallback: { fr: 'en', ru: 'en', es: 'en', zh: 'en' },
+  },
   build: {
     format: 'directory',
     inlineStylesheets: 'always',

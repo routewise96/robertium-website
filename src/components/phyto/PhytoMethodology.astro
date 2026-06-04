@@ -1,0 +1,141 @@
+---
+// Shared methodology page (prose). Locale from URL; renders at /phyto/methodology/
+// (EN) and /<locale>/phyto/methodology/. Section bodies are HTML strings from the
+// dictionary, injected via set:html — their inner elements are styled by the
+// is:global block below (scoped Astro selectors don't reach injected markup).
+import Layout from '../../layouts/Layout.astro';
+import { getLangFromUrl, useTranslations, localizedPath } from '../../i18n/utils';
+
+const locale = getLangFromUrl(Astro.url);
+const t = useTranslations(locale);
+
+const reviewNote = t('phyto.methodology.reviewNote');
+const sections: [string, string, string][] = [
+  ['method', t('phyto.methodology.s1h'), t('phyto.methodology.s1body')],
+  ['sources', t('phyto.methodology.s2h'), t('phyto.methodology.s2body')],
+  ['axes', t('phyto.methodology.s3h'), t('phyto.methodology.s3body')],
+  ['ranking', t('phyto.methodology.s4h'), t('phyto.methodology.s4body')],
+  ['limits', t('phyto.methodology.s5h'), t('phyto.methodology.s5body')],
+];
+---
+<Layout
+  title={t('phyto.methodology.pageTitle')}
+  description={t('phyto.methodology.pageDescription')}
+  current="phyto-methodology"
+  hreflang={true}
+>
+  <section class="hyp-hero">
+    <div class="container--narrow">
+      <h1>{t('phyto.methodology.heroTitle')}</h1>
+      <p class="subtitle">{t('phyto.methodology.heroLead')}</p>
+      <nav class="phyto-toc" aria-label={t('phyto.methodology.tocAria')}>
+        {sections.map(([id, label]) => (
+          <a class="phyto-toc__link" href={`#${id}`}>{label}</a>
+        ))}
+      </nav>
+      <p class="phyto-hero-nav">
+        <a class="phyto-back-link" href={localizedPath(locale, '/phyto/catalog/')}>{t('phyto.methodology.backToCatalog')}</a>
+      </p>
+    </div>
+  </section>
+
+  <main class="phyto-method">
+    <div class="container--narrow">
+      {reviewNote && <p class="phyto-method__review">{reviewNote}</p>}
+      {sections.map(([id, heading, body]) => (
+        <section class="phyto-method__sec">
+          <h2 id={id} class="phyto-method__h">{heading}</h2>
+          <div class="phyto-method__body" set:html={body} />
+        </section>
+      ))}
+    </div>
+  </main>
+</Layout>
+
+<style>
+  /* Reuses .hyp-hero, .container--narrow from global.css. */
+  .phyto-toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    margin: var(--space-4) 0 0;
+  }
+  .phyto-toc__link {
+    font-size: var(--text-sm);
+    color: var(--accent);
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-light);
+    border-radius: var(--radius-md);
+    padding: 5px 12px;
+    text-decoration: none;
+    transition: background .15s, color .15s;
+  }
+  .phyto-toc__link:hover { background: var(--accent); color: var(--text-inverse); }
+
+  .phyto-hero-nav { margin: var(--space-4) 0 0; }
+  .phyto-back-link {
+    font-size: var(--text-sm);
+    color: var(--text-tertiary);
+    text-decoration: none;
+  }
+  .phyto-back-link:hover { color: var(--accent); text-decoration: underline; }
+
+  .phyto-method { padding: var(--space-8) 0 var(--space-16); }
+  /* Machine-translation review banner (only present on fr/es/zh). */
+  .phyto-method__review {
+    background: var(--state-warning-bg);
+    border: 1px solid var(--state-warning);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+    margin: 0 0 var(--space-8);
+    font-size: var(--text-sm);
+    color: var(--state-warning);
+    max-width: 72ch;
+  }
+  .phyto-method__sec { margin-bottom: var(--space-10); }
+  .phyto-method__sec:last-child { margin-bottom: 0; }
+  .phyto-method__h {
+    font-size: var(--text-xl);
+    font-weight: var(--weight-bold);
+    color: var(--text-primary);
+    letter-spacing: var(--tracking-tight);
+    margin: 0 0 var(--space-4);
+    padding-top: var(--space-2);
+    scroll-margin-top: 90px;   /* clear sticky header on anchor jump */
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: var(--space-2);
+  }
+</style>
+
+<!-- Prose injected via set:html doesn't carry Astro's scoped attribute, so its
+     inner elements are styled globally (scoped under the unique wrapper class). -->
+<style is:global>
+  .phyto-method__body p {
+    font-size: var(--text-base);
+    line-height: var(--leading-relaxed);
+    color: var(--text-secondary);
+    margin: 0 0 var(--space-3);
+    max-width: 72ch;
+  }
+  .phyto-method__body p strong,
+  .phyto-method__body li strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
+  .phyto-method__body em { font-style: normal; color: var(--accent); font-weight: var(--weight-medium); }
+  .phyto-method__body .phyto-method__fact {
+    background: var(--bg-section);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3) var(--space-4);
+  }
+  .phyto-method__body .phyto-method__list {
+    margin: 0 0 var(--space-3);
+    padding-left: var(--space-5);
+    max-width: 72ch;
+  }
+  .phyto-method__body .phyto-method__list li {
+    font-size: var(--text-base);
+    line-height: var(--leading-relaxed);
+    color: var(--text-secondary);
+    margin-bottom: var(--space-3);
+  }
+  .phyto-method__body .phyto-method__list--limits li { color: var(--text-secondary); }
+</style>

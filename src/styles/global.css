@@ -8,7 +8,7 @@
 
 :root {
   /* ===== Typography ===== */
-  --font-base: "Inter", -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-base: "Inter", -apple-system, "Segoe UI", "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-sans: var(--font-base); /* legacy alias */
 

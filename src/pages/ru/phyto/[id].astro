@@ -1,0 +1,27 @@
+---
+// Localized hypothesis detail at /<locale>/phyto/<id>/. Same id enumeration as
+// the root route; the shared component reads the locale from the URL.
+import PhytoDetail from '../../../components/phyto/PhytoDetail.astro';
+import fs from 'node:fs';
+import path from 'node:path';
+
+interface PhytoRecord {
+  virus_a_eppo: string;
+  vector_eppo: string;
+  virus_c_eppo: string;
+  [key: string]: unknown;
+}
+
+export async function getStaticPaths() {
+  const dataPath = path.join(process.cwd(), 'public', 'data', 'phyto', 'hypotheses.json');
+  if (!fs.existsSync(dataPath)) return [];
+  const raw = JSON.parse(fs.readFileSync(dataPath, 'utf-8')) as { main: PhytoRecord[] };
+  return raw.main.map((rec) => ({
+    params: { id: `${rec.virus_a_eppo}-${rec.vector_eppo}-${rec.virus_c_eppo}`.toLowerCase() },
+    props: { rec },
+  }));
+}
+
+const { rec } = Astro.props;
+---
+<PhytoDetail rec={rec} />

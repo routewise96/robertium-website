@@ -1,10 +1,17 @@
 ---
 // Compact kingdom legend shown above any grid/list that uses kingdom dots.
+// Labels are props so localized pages can pass translated strings; defaults
+// stay Russian for pages not yet migrated to i18n.
+const {
+  virus = 'Вирус',
+  bacterium = 'Бактерия',
+  phytoplasma = 'Фитоплазма',
+} = Astro.props;
 ---
 <div class="phyto-klegend">
-  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--virus"></span>Вирус</span>
-  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--bacterium"></span>Бактерия</span>
-  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--phytoplasma"></span>Фитоплазма</span>
+  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--virus"></span>{virus}</span>
+  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--bacterium"></span>{bacterium}</span>
+  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--phytoplasma"></span>{phytoplasma}</span>
 </div>
 <style>
   .phyto-klegend {

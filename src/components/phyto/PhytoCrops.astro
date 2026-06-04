@@ -1,0 +1,354 @@
+---
+// Shared crop-convergence page. Locale from URL; renders at /phyto/crops/ (EN)
+// and /<locale>/phyto/crops/. Genus names (Latin) stay; their common-name gloss
+// is localized via the dictionary. Data is otherwise language-neutral.
+import Layout from '../../layouts/Layout.astro';
+import KingdomDot from './KingdomDot.astro';
+import KingdomLegend from './KingdomLegend.astro';
+import { eppoUrl } from '../../lib/phyto';
+import { getLangFromUrl, useTranslations, localizedPath } from '../../i18n/utils';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const locale = getLangFromUrl(Astro.url);
+const t = useTranslations(locale);
+
+// Localized common-name gloss for a Latin genus; null when not in the dictionary.
+function glossOf(genus: string): string | null {
+  const key = `phyto.crops.gloss.${genus}`;
+  const val = t(key);
+  return val === key ? null : val;
+}
+
+interface SeedRef {
+  eppo: string;
+  name: string;
+  qlist: 'A1' | 'A2' | 'RNQP';
+}
+interface CropCluster {
+  host_eppo: string;
+  host: string;
+  seed_count: number;
+  seeds: SeedRef[];
+  class_major: number;
+  class_generic: number;
+  is_indicator: boolean;
+}
+interface DoublyConfirmed {
+  virus_a_eppo: string;
+  virus_c_eppo: string;
+}
+
+const dataPath = path.join(process.cwd(), 'public', 'data', 'phyto', 'hypotheses.json');
+const raw = JSON.parse(fs.readFileSync(dataPath, 'utf-8')) as {
+  crop_clusters?: CropCluster[];
+  doubly_confirmed?: DoublyConfirmed[];
+};
+
+// qlist comes straight from crop_clusters seeds (single source of truth).
+const qrank = (q: string | null): number =>
+  q === 'A1' ? 0 : q === 'A2' ? 1 : q === 'RNQP' ? 2 : 9;
+
+// doubly_confirmed → distinct unordered eppo pairs (pathogens that also share a vector).
+const dcPairs = new Set(
+  (raw.doubly_confirmed ?? []).map((e) => [e.virus_a_eppo, e.virus_c_eppo].sort().join('|')),
+);
+
+// 1. Keep only hosts with a confirmed Major class (>= 1).
+const clusters = raw.crop_clusters ?? [];
+const kept = clusters.filter((c) => c.class_major >= 1);
+const droppedCount = clusters.length - kept.length;
+
+// 2. Group by host genus (first word of prefname).
+interface SpeciesRef { name: string; eppo: string; }
+interface GenusAcc {
+  genus: string;
+  species: Map<string, string>;
+  paths: Map<string, SeedRef>;
+}
+const byGenus = new Map<string, GenusAcc>();
+for (const c of kept) {
+  const g = c.host.split(' ')[0];
+  let acc = byGenus.get(g);
+  if (!acc) {
+    acc = { genus: g, species: new Map(), paths: new Map() };
+    byGenus.set(g, acc);
+  }
+  acc.species.set(c.host, c.host_eppo);
+  c.seeds.forEach((s) => acc!.paths.set(s.eppo, s));
+}
+
+interface GenusRow {
+  genus: string;
+  gloss: string | null;
+  pathogens: SeedRef[];
+  species: SpeciesRef[];
+  pathCount: number;
+  dcCount: number;
+}
+// 3. Sort genera by number of converging pathogens, desc.
+const genera: GenusRow[] = Array.from(byGenus.values())
+  .map((acc) => {
+    const pathogens = Array.from(acc.paths.values()).sort(
+      (a, b) => qrank(a.qlist) - qrank(b.qlist) || a.name.localeCompare(b.name),
+    );
+    const eppos = new Set(acc.paths.keys());
+    let dcCount = 0;
+    for (const pair of dcPairs) {
+      const [a, b] = pair.split('|');
+      if (eppos.has(a) && eppos.has(b)) dcCount++;
+    }
+    const species: SpeciesRef[] = Array.from(acc.species.entries())
+      .map(([name, eppo]) => ({ name, eppo }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return {
+      genus: acc.genus,
+      gloss: glossOf(acc.genus),
+      pathogens,
+      species,
+      pathCount: acc.paths.size,
+      dcCount,
+    };
+  })
+  .sort((a, b) => b.pathCount - a.pathCount || a.genus.localeCompare(b.genus));
+
+const totalPathogens = new Set(kept.flatMap((c) => c.seeds.map((s) => s.eppo))).size;
+---
+<Layout
+  title={t('phyto.crops.pageTitle')}
+  description={t('phyto.crops.pageDescription')}
+  current="phyto-crops"
+  hreflang={true}
+>
+  <section class="hyp-hero">
+    <div class="container">
+      <h1>{t('phyto.crops.heroTitle')}</h1>
+      <p class="subtitle">{t('phyto.crops.heroLead')}</p>
+      <p class="phyto-hero-note">{t('phyto.crops.heroNote')}</p>
+      <p class="meta">
+        <strong>{genera.length}</strong> {t('phyto.crops.statsGenera')} ·
+        <strong>{totalPathogens}</strong> {t('phyto.crops.statsPathogens')} ·
+        <strong>{droppedCount}</strong> {t('phyto.crops.statsDropped')}.
+      </p>
+      <p class="phyto-hero-nav">
+        <a class="phyto-back-link" href={localizedPath(locale, '/phyto/catalog/')}>{t('phyto.crops.backToCatalog')}</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="phyto-list-section">
+    <div class="container">
+      <KingdomLegend
+        virus={t('phyto.legend.virus')}
+        bacterium={t('phyto.legend.bacterium')}
+        phytoplasma={t('phyto.legend.phytoplasma')}
+      />
+      <ul class="phyto-list">
+        {genera.map((g) => (
+          <li class="phyto-card">
+            <div class="phyto-card__body">
+              <div class="phyto-crop-head">
+                <h2 class="phyto-crop-title">
+                  {g.genus}
+                  {g.gloss && <span class="phyto-crop-gloss"> — {g.gloss}</span>}
+                </h2>
+                <span class="phyto-crop-count">{t('phyto.crops.pathCount', { n: g.pathCount })}</span>
+              </div>
+
+              {g.dcCount > 0 && (
+                <a class="phyto-dc-link" href={localizedPath(locale, '/phyto/corroborated/')}>⛓ {t('phyto.crops.dcLabel', { n: g.dcCount })}</a>
+              )}
+
+              <div class="phyto-crop-section">
+                <div class="phyto-crop-subtitle">{t('phyto.crops.pathogensTitle')}</div>
+                <div class="phyto-paths">
+                  {g.pathogens.map((p) => (
+                    <a class="phyto-path eppo-link" href={eppoUrl(p.eppo)} target="_blank" rel="noopener">
+                      <KingdomDot name={p.name} />
+                      {p.qlist && (
+                        <span class={`hyp-badge hyp-badge--qlist-${p.qlist.toLowerCase()}`}>{p.qlist}</span>
+                      )}
+                      <span class="phyto-path__name">{p.name}</span>
+                      <span class="eppo-link__ext" aria-hidden="true">↗</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+
+              <div class="phyto-crop-section">
+                <div class="phyto-crop-subtitle">{t('phyto.crops.speciesTitle')} ({g.species.length})</div>
+                <div class="phyto-card__hosts">
+                  {g.species.map((s) => (
+                    <a class="phyto-host-chip eppo-link" href={eppoUrl(s.eppo)} target="_blank" rel="noopener">{s.name}<span class="eppo-link__ext" aria-hidden="true">↗</span></a>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="phyto-disclaimer-section">
+    <div class="container">
+      <div class="phyto-disclaimer">{t('phyto.crops.disclaimer')}</div>
+    </div>
+  </section>
+</Layout>
+
+<style>
+  /* Reuses .hyp-hero, .hyp-badge, .container from global.css. .phyto-* are
+     re-declared here because Astro <style> is component-scoped. */
+
+  .phyto-hero-note {
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    color: var(--text-tertiary);
+    max-width: 72ch;
+    margin: var(--space-3) 0 0;
+  }
+  .phyto-hero-nav { margin: var(--space-4) 0 0; }
+  .phyto-back-link {
+    font-size: var(--text-sm);
+    color: var(--text-tertiary);
+    text-decoration: none;
+  }
+  .phyto-back-link:hover { color: var(--accent); text-decoration: underline; }
+
+  .phyto-list-section { padding: var(--space-8) 0 var(--space-12); }
+  .phyto-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 auto;
+    max-width: 820px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .phyto-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .phyto-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 4px 14px -8px rgba(15, 23, 42, .15);
+  }
+  .phyto-card__body { padding: var(--space-5) var(--space-6); }
+
+  .phyto-crop-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+  .phyto-crop-title {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--weight-bold);
+    color: var(--text-primary);
+    letter-spacing: var(--tracking-tight);
+  }
+  .phyto-crop-gloss {
+    font-weight: var(--weight-normal);
+    font-size: var(--text-base);
+    color: var(--text-tertiary);
+  }
+  .phyto-crop-count {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--accent);
+    background: var(--accent-bg);
+    border-radius: var(--radius-sm);
+    padding: 3px 10px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .phyto-dc-link {
+    display: inline-block;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--quality-high);
+    background: var(--quality-high-bg);
+    border-radius: var(--radius-sm);
+    padding: 3px 10px;
+    text-decoration: none;
+    margin-bottom: var(--space-3);
+  }
+  .phyto-dc-link:hover { text-decoration: underline; }
+
+  .phyto-crop-section { margin-top: var(--space-3); }
+  .phyto-crop-subtitle {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+    color: var(--text-tertiary);
+    margin-bottom: var(--space-2);
+  }
+
+  .phyto-paths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .phyto-path {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 3px 9px 3px 4px;
+  }
+  .phyto-path__name { font-style: italic; }
+
+  /* EPPO taxon links (pathogen + host names → gd.eppo.int/taxon/{code}) */
+  .eppo-link { text-decoration: none; color: inherit; }
+  .eppo-link:hover { border-color: var(--accent); color: var(--accent); }
+  .eppo-link__ext { font-size: 0.7em; opacity: 0.5; margin-left: 1px; }
+  .eppo-link:hover .eppo-link__ext { opacity: 1; }
+
+  /* qlist badges — same conventions as the catalog */
+  .hyp-badge--qlist-a1 { background: var(--state-error-bg); color: var(--state-error); }
+  .hyp-badge--qlist-a2 { background: var(--state-warning-bg); color: var(--state-warning); }
+  .hyp-badge--qlist-rnqp { background: var(--bg-section); color: var(--text-tertiary); }
+
+  .phyto-card__hosts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .phyto-host-chip {
+    display: inline-block;
+    padding: 2px 8px;
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .phyto-disclaimer-section { padding: var(--space-6) 0 var(--space-16); }
+  .phyto-disclaimer {
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 720px) {
+    .phyto-crop-count { margin-left: 0; }
+  }
+</style>

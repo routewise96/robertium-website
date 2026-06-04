@@ -10,8 +10,16 @@
 // Active state: the calling page passes `current` and we also fall back to
 // Astro.url.pathname so a path like /case-studies/auranofin-tdp43-als
 // highlights the Explore group even though it doesn't pass a current value.
+import { getLangFromUrl, useTranslations, locales, localeNames, localeLang, localizedPath, stripLocale } from '../i18n/utils';
+
 const { current = '' } = Astro.props;
 const pathname = (Astro.url?.pathname ?? '/').toLowerCase();
+
+const locale = getLangFromUrl(Astro.url);
+const t = useTranslations(locale);
+// Language switcher targets: same content path under each locale (no 404 —
+// untranslated pages fall back to EN). Switcher labels are short codes.
+const canonPath = stripLocale(Astro.url?.pathname ?? '/');
 
 function pathStartsWith(prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -28,7 +36,8 @@ const exploreActive =
   pathStartsWith('/drugs') ||
   pathStartsWith('/case-studies') ||
   pathStartsWith('/digest') ||
-  pathStartsWith('/phyto');
+  pathStartsWith('/phyto') ||
+  pathStartsWith(`/${locale}/phyto`);
 
 const researchKeys = new Set(['method', 'api', 'openapi']);
 const researchActive =
@@ -40,6 +49,13 @@ const researchActive =
 function activePage(slug: string, prefix: string): boolean {
   return current === slug || pathStartsWith(prefix);
 }
+
+// Phyto landing is active on its exact path only (root EN or a locale prefix),
+// so it never lights up on the /phyto/* sub-pages.
+const isPhytoLanding =
+  current === 'phyto' ||
+  pathname === '/phyto' || pathname === '/phyto/' ||
+  pathname === `/${locale}/phyto` || pathname === `/${locale}/phyto/`;
 ---
 <header class="site-header">
   <div class="container">
@@ -55,79 +71,94 @@ function activePage(slug: string, prefix: string): boolean {
     </button>
 
     <nav id="site-nav-panel" class="site-nav" aria-label="Main navigation" data-nav-panel>
-      <a href="/" data-active={isHome ? 'true' : undefined} aria-current={isHome ? 'page' : undefined}>Home</a>
+      <a href="/" data-active={isHome ? 'true' : undefined} aria-current={isHome ? 'page' : undefined}>{t('nav.home')}</a>
 
       <details class="nav-group" data-active={exploreActive ? 'true' : undefined} data-nav-group>
         <summary aria-haspopup="true">
-          Explore
+          {t('nav.explore')}
           <svg class="nav-group__caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </summary>
         <div class="nav-dropdown" role="menu">
           <a href="/hypotheses" role="menuitem" data-active={activePage('hypotheses', '/hypotheses') ? 'true' : undefined}>
-            <span class="nav-item__label">Hypotheses</span>
-            <span class="nav-item__hint">All 24,285 candidates · filterable catalog</span>
+            <span class="nav-item__label">{t('nav.hypotheses')}</span>
+            <span class="nav-item__hint">{t('nav.hypothesesHint')}</span>
           </a>
           <a href="/drugs" role="menuitem" data-active={activePage('drugs', '/drugs') ? 'true' : undefined}>
-            <span class="nav-item__label">Drugs</span>
-            <span class="nav-item__hint">411 drugs, ranked by hypothesis support</span>
+            <span class="nav-item__label">{t('nav.drugs')}</span>
+            <span class="nav-item__hint">{t('nav.drugsHint')}</span>
           </a>
           <a href="/case-studies" role="menuitem" data-active={activePage('case-studies', '/case-studies') ? 'true' : undefined}>
-            <span class="nav-item__label">Case studies</span>
-            <span class="nav-item__hint">Walk-through deep dives</span>
+            <span class="nav-item__label">{t('nav.caseStudies')}</span>
+            <span class="nav-item__hint">{t('nav.caseStudiesHint')}</span>
           </a>
           <a href="/digest" role="menuitem" data-active={activePage('digest', '/digest') ? 'true' : undefined}>
-            <span class="nav-item__label">Digest</span>
-            <span class="nav-item__hint">What's worth looking at this week</span>
+            <span class="nav-item__label">{t('nav.digest')}</span>
+            <span class="nav-item__hint">{t('nav.digestHint')}</span>
           </a>
-          <a href="/phyto" role="menuitem" data-active={(current === 'phyto' || pathname === '/phyto' || pathname === '/phyto/') ? 'true' : undefined}>
-            <span class="nav-item__label">Phytosanitary</span>
-            <span class="nav-item__hint">Confirmed phytosanitary hypotheses — overview</span>
+          <a href={localizedPath(locale, '/phyto')} role="menuitem" data-active={isPhytoLanding ? 'true' : undefined}>
+            <span class="nav-item__label">{t('nav.phyto')}</span>
+            <span class="nav-item__hint">{t('nav.phytoHint')}</span>
           </a>
-          <a href="/phyto/corroborated" role="menuitem" data-active={(current === 'phyto-corroborated' || pathStartsWith('/phyto/corroborated')) ? 'true' : undefined}>
-            <span class="nav-item__label">Doubly-confirmed</span>
-            <span class="nav-item__hint">Pairs corroborated by shared vector and shared host crops</span>
+          <a href={localizedPath(locale, '/phyto/corroborated')} role="menuitem" data-active={(current === 'phyto-corroborated' || pathStartsWith('/phyto/corroborated')) ? 'true' : undefined}>
+            <span class="nav-item__label">{t('nav.doublyConfirmed')}</span>
+            <span class="nav-item__hint">{t('nav.doublyConfirmedHint')}</span>
           </a>
-          <a href="/phyto/catalog" role="menuitem" data-active={(current === 'phyto-catalog' || pathStartsWith('/phyto/catalog')) ? 'true' : undefined}>
-            <span class="nav-item__label">Catalog</span>
-            <span class="nav-item__hint">All vector-mediated chains, filterable</span>
+          <a href={localizedPath(locale, '/phyto/catalog')} role="menuitem" data-active={(current === 'phyto-catalog' || pathStartsWith('/phyto/catalog')) ? 'true' : undefined}>
+            <span class="nav-item__label">{t('nav.catalog')}</span>
+            <span class="nav-item__hint">{t('nav.catalogHint')}</span>
           </a>
-          <a href="/phyto/crops" role="menuitem" data-active={(current === 'phyto-crops' || pathStartsWith('/phyto/crops')) ? 'true' : undefined}>
-            <span class="nav-item__label">Crop convergence</span>
-            <span class="nav-item__hint">Regulated pathogens converging on the same crop</span>
+          <a href={localizedPath(locale, '/phyto/crops')} role="menuitem" data-active={(current === 'phyto-crops' || pathStartsWith('/phyto/crops')) ? 'true' : undefined}>
+            <span class="nav-item__label">{t('nav.crops')}</span>
+            <span class="nav-item__hint">{t('nav.cropsHint')}</span>
           </a>
-          <a href="/phyto/methodology" role="menuitem" data-active={(current === 'phyto-methodology' || pathStartsWith('/phyto/methodology')) ? 'true' : undefined}>
-            <span class="nav-item__label">Phyto methodology</span>
-            <span class="nav-item__hint">How phyto hypotheses are built, confirmed &amp; ranked</span>
+          <a href={localizedPath(locale, '/phyto/methodology')} role="menuitem" data-active={(current === 'phyto-methodology' || pathStartsWith('/phyto/methodology')) ? 'true' : undefined}>
+            <span class="nav-item__label">{t('nav.phytoMethodology')}</span>
+            <span class="nav-item__hint">{t('nav.phytoMethodologyHint')}</span>
           </a>
         </div>
       </details>
 
-      <a href="/predictions" data-active={isPredictions ? 'true' : undefined} aria-current={isPredictions ? 'page' : undefined}>Predictions</a>
+      <a href="/predictions" data-active={isPredictions ? 'true' : undefined} aria-current={isPredictions ? 'page' : undefined}>{t('nav.predictions')}</a>
 
       <details class="nav-group" data-active={researchActive ? 'true' : undefined} data-nav-group>
         <summary aria-haspopup="true">
-          Research
+          {t('nav.research')}
           <svg class="nav-group__caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </summary>
         <div class="nav-dropdown" role="menu">
           <a href="/method" role="menuitem" data-active={activePage('method', '/method') ? 'true' : undefined}>
-            <span class="nav-item__label">Methodology</span>
-            <span class="nav-item__hint">Pipeline, scoring, provenance</span>
+            <span class="nav-item__label">{t('nav.methodology')}</span>
+            <span class="nav-item__hint">{t('nav.methodologyHint')}</span>
           </a>
           <a href="/api" role="menuitem" data-active={current === 'api' && !pathStartsWith('/openapi') ? 'true' : undefined}>
-            <span class="nav-item__label">API reference</span>
-            <span class="nav-item__hint">Research access &amp; quotas</span>
+            <span class="nav-item__label">{t('nav.apiRef')}</span>
+            <span class="nav-item__hint">{t('nav.apiRefHint')}</span>
           </a>
           <a href="/openapi" role="menuitem" data-active={pathStartsWith('/openapi') ? 'true' : undefined}>
-            <span class="nav-item__label">OpenAPI spec</span>
-            <span class="nav-item__hint">Machine-readable schema</span>
+            <span class="nav-item__label">{t('nav.openapi')}</span>
+            <span class="nav-item__hint">{t('nav.openapiHint')}</span>
           </a>
           <a href="https://github.com/routewise96/robertium" role="menuitem" target="_blank" rel="noopener">
-            <span class="nav-item__label">GitHub <span class="nav-item__external" aria-hidden="true">↗</span></span>
-            <span class="nav-item__hint">Source code, issues, releases</span>
+            <span class="nav-item__label">{t('nav.github')} <span class="nav-item__external" aria-hidden="true">↗</span></span>
+            <span class="nav-item__hint">{t('nav.githubHint')}</span>
           </a>
         </div>
       </details>
+
+      <div class="lang-switch" role="group" aria-label={t('common.language')}>
+        {locales.map((loc, i) => (
+          <Fragment>
+            {i > 0 && <span class="lang-switch__sep" aria-hidden="true">·</span>}
+            <a
+              href={localizedPath(loc, canonPath)}
+              hreflang={localeLang[loc]}
+              lang={localeLang[loc]}
+              data-active={loc === locale ? 'true' : undefined}
+              aria-current={loc === locale ? 'true' : undefined}
+            >{localeNames[loc]}</a>
+          </Fragment>
+        ))}
+      </div>
     </nav>
   </div>
 </header>
@@ -358,6 +389,37 @@ function activePage(slug: string, prefix: string): boolean {
     margin-left: 0.2rem;
   }
 
+  /* Language switcher — compact EN · FR · RU · ES · ZH */
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: var(--space-2, 0.6rem);
+    padding-left: var(--space-2, 0.6rem);
+    border-left: 1px solid var(--border-subtle, #f1f5f9);
+  }
+  .lang-switch a {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: var(--weight-medium);
+    letter-spacing: 0.03em;
+    color: var(--text-muted, #6b7280);
+    text-decoration: none;
+    padding: 3px 4px;
+    border-radius: 4px;
+    transition: color 0.15s, background-color 0.15s;
+  }
+  .lang-switch a:hover { color: var(--accent); background: rgba(8, 145, 178, 0.06); }
+  .lang-switch a[data-active='true'] {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+  .lang-switch__sep {
+    color: var(--border, #cbd5e1);
+    font-size: 0.7rem;
+    user-select: none;
+  }
+
   @media (max-width: 768px) {
     .site-nav__hamburger { display: inline-flex; }
     /* The desktop header uses backdrop-filter, which makes it the containing
@@ -411,6 +473,21 @@ function activePage(slug: string, prefix: string): boolean {
     }
     .nav-dropdown a {
       padding: 0.65rem 0.75rem;
+    }
+    /* Switcher drops to the bottom of the mobile panel as a divided row. */
+    .lang-switch {
+      margin-left: 0;
+      padding-left: 0;
+      border-left: 0;
+      margin-top: 0.5rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border-subtle, #f3f4f6);
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .lang-switch a {
+      font-size: 0.9rem;
+      padding: 0.4rem 0.65rem;
     }
     body.site-nav-open {
       overflow: hidden;
