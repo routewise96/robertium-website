@@ -100,6 +100,11 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
+  /* ===== Pathogen kingdom palette (phyto section only) ===== */
+  --kingdom-virus: #7c5cbf;       /* фиолетовый */
+  --kingdom-bacterium: #cf6a4c;   /* коралловый */
+  --kingdom-phytoplasma: #c2569b; /* розовый */
+  --kingdom-other: #94a3b8;       /* серый (= text-muted) */
 }
 
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }

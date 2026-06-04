@@ -79,9 +79,25 @@ function activePage(slug: string, prefix: string): boolean {
             <span class="nav-item__label">Digest</span>
             <span class="nav-item__hint">What's worth looking at this week</span>
           </a>
-          <a href="/phyto" role="menuitem" data-active={activePage('phyto', '/phyto') ? 'true' : undefined}>
+          <a href="/phyto" role="menuitem" data-active={(current === 'phyto' || pathname === '/phyto' || pathname === '/phyto/') ? 'true' : undefined}>
             <span class="nav-item__label">Phytosanitary</span>
-            <span class="nav-item__hint">Vector-mediated links between quarantine plant pathogens</span>
+            <span class="nav-item__hint">Confirmed phytosanitary hypotheses — overview</span>
+          </a>
+          <a href="/phyto/corroborated" role="menuitem" data-active={(current === 'phyto-corroborated' || pathStartsWith('/phyto/corroborated')) ? 'true' : undefined}>
+            <span class="nav-item__label">Doubly-confirmed</span>
+            <span class="nav-item__hint">Pairs corroborated by shared vector and shared host crops</span>
+          </a>
+          <a href="/phyto/catalog" role="menuitem" data-active={(current === 'phyto-catalog' || pathStartsWith('/phyto/catalog')) ? 'true' : undefined}>
+            <span class="nav-item__label">Catalog</span>
+            <span class="nav-item__hint">All vector-mediated chains, filterable</span>
+          </a>
+          <a href="/phyto/crops" role="menuitem" data-active={(current === 'phyto-crops' || pathStartsWith('/phyto/crops')) ? 'true' : undefined}>
+            <span class="nav-item__label">Crop convergence</span>
+            <span class="nav-item__hint">Regulated pathogens converging on the same crop</span>
+          </a>
+          <a href="/phyto/methodology" role="menuitem" data-active={(current === 'phyto-methodology' || pathStartsWith('/phyto/methodology')) ? 'true' : undefined}>
+            <span class="nav-item__label">Phyto methodology</span>
+            <span class="nav-item__hint">How phyto hypotheses are built, confirmed &amp; ranked</span>
           </a>
         </div>
       </details>

@@ -1,336 +1,421 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import KingdomDot from '../../components/phyto/KingdomDot.astro';
+import KingdomLegend from '../../components/phyto/KingdomLegend.astro';
+import { eppoUrl } from '../../lib/phyto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-interface PhytoHost {
-  eppocode: string;
-  prefname: string;
-  class_id: number | null;
-  class_label: string | null;
-}
 interface PhytoRecord {
   virus_a_eppo: string;
   virus_a: string;
-  virus_a_qlist: 'A1' | 'A2' | 'RNQP';
-  virus_a_altname: string[] | null;
+  virus_c_eppo: string;
+  virus_c: string | null;
   vector_eppo: string;
   vector: string;
   vector_pathogen_count: number;
-  virus_c_eppo: string;
-  virus_c: string | null;
-  virus_c_altname: string[] | null;
-  specificity: number;
-  novelty_score: number | null;
   combined_score: number | null;
-  confidence: string;
-  confidence_score: number;
-  potential: boolean;
-  virus_c_distribution: string[] | null;
-  virus_c_hosts: PhytoHost[] | null;
-  bibref_a_vector: string | null;
-  bibref_vector_c: string | null;
+  host_shared_count?: number;
+  host_union_count?: number;
+  host_jaccard?: number;
+  host_shared?: string[];
+  host_corroborated?: boolean;
+  geo_overlap?: boolean;
+  geo_shared?: string[];
+}
+interface DoublyConfirmed {
+  virus_a_eppo: string;
+  vector_eppo: string;
+  virus_c_eppo: string;
 }
 
 const dataPath = path.join(process.cwd(), 'public', 'data', 'phyto', 'hypotheses.json');
 const raw = JSON.parse(fs.readFileSync(dataPath, 'utf-8')) as {
   main: PhytoRecord[];
-  low_value: PhytoRecord[];
-  no_data: PhytoRecord[];
+  doubly_confirmed?: DoublyConfirmed[];
 };
 
-function recordId(r: PhytoRecord): string {
-  return `${r.virus_a_eppo}-${r.vector_eppo}-${r.virus_c_eppo}`.toLowerCase();
-}
-
-function qualityTier(score: number | null): 'high' | 'mid' | 'low' {
-  if (score == null) return 'low';
-  if (score >= 0.15) return 'high';
-  if (score >= 0.05) return 'mid';
-  return 'low';
-}
-
-const main = raw.main
-  .map((r) => ({ ...r, _id: recordId(r), _quality: qualityTier(r.combined_score) }))
-  .sort((a, b) => (b.combined_score ?? 0) - (a.combined_score ?? 0));
-
-const qlistCounts = {
-  A1: main.filter((r) => r.virus_a_qlist === 'A1').length,
-  A2: main.filter((r) => r.virus_a_qlist === 'A2').length,
-  RNQP: main.filter((r) => r.virus_a_qlist === 'RNQP').length,
-  total: main.length,
+const recordId = (r: { virus_a_eppo: string; vector_eppo: string; virus_c_eppo: string }): string =>
+  `${r.virus_a_eppo}-${r.vector_eppo}-${r.virus_c_eppo}`.toLowerCase();
+const ruPlural = (n: number, one: string, few: string, many: string): string => {
+  const m10 = n % 10, m100 = n % 100;
+  if (m100 >= 11 && m100 <= 14) return many;
+  if (m10 === 1) return one;
+  if (m10 >= 2 && m10 <= 4) return few;
+  return many;
 };
-const potentialCount = main.filter((r) => r.potential).length;
-const verifiedCount = main.length - potentialCount;
+const genusOf = (name: string): string => (name || '').split(' ')[0];
+
+const mainById = new Map(raw.main.map((r) => [recordId(r), r]));
+
+// Read doubly_confirmed for membership, enrich from main, dedup directional
+// duplicates ({A,C}+vector, keep higher combined_score).
+const dedup = new Map<string, PhytoRecord>();
+for (const e of raw.doubly_confirmed ?? []) {
+  const m = mainById.get(recordId(e));
+  if (!m) continue;
+  const key = `${[m.virus_a_eppo, m.virus_c_eppo].sort().join('|')}|${m.vector_eppo}`;
+  const kept = dedup.get(key);
+  if (!kept || (m.combined_score ?? 0) > (kept.combined_score ?? 0)) dedup.set(key, m);
+}
+const confirmedCount = dedup.size;
+const catalogCount = raw.main.length;
+
+// Flagship = strong AND triple_confirmed (so broad/non-specific never surface).
+const isStrong = (r: PhytoRecord): boolean =>
+  r.vector_pathogen_count <= 6 &&
+  (r.host_shared_count ?? 0) >= 2 &&
+  (r.host_union_count ?? 0) >= 5 &&
+  (r.host_union_count ?? 0) <= 150 &&
+  (r.host_jaccard ?? 0) >= 0.1;
+const isTriple = (r: PhytoRecord): boolean => Boolean(r.host_corroborated && r.geo_overlap);
+const flagshipPairs = Array.from(dedup.values()).filter((r) => isStrong(r) && isTriple(r));
+
+// Group by vector genus (first word of vector name).
+interface ClusterAcc {
+  vectorGenus: string;
+  pathogens: Map<string, string>;       // eppo -> name
+  hostGenusCount: Map<string, number>;
+  cultures: Set<string>;
+  countries: Set<string>;
+  nPairs: number;
+  maxJac: number;
+}
+const groups = new Map<string, ClusterAcc>();
+for (const r of flagshipPairs) {
+  const g = genusOf(r.vector);
+  let cl = groups.get(g);
+  if (!cl) {
+    cl = { vectorGenus: g, pathogens: new Map(), hostGenusCount: new Map(),
+           cultures: new Set(), countries: new Set(), nPairs: 0, maxJac: 0 };
+    groups.set(g, cl);
+  }
+  cl.nPairs += 1;
+  cl.maxJac = Math.max(cl.maxJac, r.host_jaccard ?? 0);
+  cl.pathogens.set(r.virus_a_eppo, r.virus_a);
+  cl.pathogens.set(r.virus_c_eppo, r.virus_c ?? r.virus_c_eppo);
+  for (const h of r.host_shared ?? []) {
+    cl.cultures.add(h);
+    const hg = genusOf(h);
+    cl.hostGenusCount.set(hg, (cl.hostGenusCount.get(hg) ?? 0) + 1);
+  }
+  for (const c of r.geo_shared ?? []) cl.countries.add(c);
+}
+
+interface Cluster {
+  vectorGenus: string;
+  domCulture: string;
+  pathogens: { eppo: string; name: string }[];
+  nPairs: number;
+  cultureGenera: string[];   // sorted unique host genera (expandable chip)
+  countryCodes: string[];    // sorted unique shared-country codes (expandable chip)
+  maxJac: number;
+}
+const MIN_PAIRS = 2;          // drop single-pair clusters (e.g. one-off Trioza)
+const MAX_PER_CULTURE = 2;    // diversity: <= 2 clusters per dominant culture genus
+const ranked: Cluster[] = Array.from(groups.values())
+  .map((cl) => {
+    let domCulture = '—', domN = -1;
+    for (const [hg, n] of cl.hostGenusCount) if (n > domN) { domN = n; domCulture = hg; }
+    return {
+      vectorGenus: cl.vectorGenus,
+      domCulture,
+      pathogens: Array.from(cl.pathogens.entries())
+        .map(([eppo, name]) => ({ eppo, name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      nPairs: cl.nPairs,
+      cultureGenera: Array.from(cl.hostGenusCount.keys()).sort((a, b) => a.localeCompare(b)),
+      countryCodes: Array.from(cl.countries).sort((a, b) => a.localeCompare(b)),
+      maxJac: cl.maxJac,
+    };
+  })
+  .filter((c) => c.nPairs >= MIN_PAIRS)
+  .sort((a, b) => b.nPairs - a.nPairs || b.maxJac - a.maxJac);
+
+// Apply the per-culture diversity cap after the threshold + sort, then take top-5.
+const perCulture = new Map<string, number>();
+const clusters: Cluster[] = [];
+for (const c of ranked) {
+  const seen = perCulture.get(c.domCulture) ?? 0;
+  if (seen >= MAX_PER_CULTURE) continue;
+  perCulture.set(c.domCulture, seen + 1);
+  clusters.push(c);
+  if (clusters.length >= 5) break;
+}
+
+const t = {
+  pageTitle: 'Подтверждённые фитосанитарные гипотезы | Robertium',
+  pageDescription:
+    'Гипотезы о связях между карантинными фитопатогенами на основе метода Swanson ABC и данных EPPO, подтверждённые двумя или тремя независимыми осями.',
+  heroTitle: 'Подтверждённые фитосанитарные гипотезы',
+  heroSub: `На основе метода Swanson ABC и данных EPPO. ${confirmedCount} ${ruPlural(confirmedCount, 'гипотеза', 'гипотезы', 'гипотез')}, подтверждённых двумя или тремя независимыми осями.`,
+  clustersTitle: 'Ключевые кластеры',
+  clustersSub: 'Сильнейшие связи: специфичный переносчик, общий круг культур-хозяев и общий ареал стран сразу.',
+  pairsLabel: (n: number) => `${n} ${ruPlural(n, 'пара', 'пары', 'пар')}`,
+  culturesLabel: (n: number) => `${n} ${ruPlural(n, 'общая культура', 'общие культуры', 'общих культур')}`,
+  countriesLabel: (n: number) => `${n} ${ruPlural(n, 'страна', 'страны', 'стран')}`,
+  seeLabel: (n: number) => `Смотреть ${n} ${ruPlural(n, 'пару', 'пары', 'пар')} →`,
+  cta: `Смотреть все подтверждённые (${confirmedCount})`,
+  catalogLink: `Полный каталог цепочек (${catalogCount})`,
+  methodLink: 'Методология',
+};
 ---
 <Layout
-  title="Phytosanitary hypotheses — vector-mediated links between quarantine plant pathogens | Robertium"
-  description="Hidden vector-mediated links between quarantine-regulated plant pathogens, derived from EPPO data. A1/A2 regulated viruses and bacteria sharing arthropod or nematode vectors."
+  title={t.pageTitle}
+  description={t.pageDescription}
   current="phyto"
+  lang="ru"
 >
   <section class="hyp-hero">
-    <div class="container">
-      <h1>Phytosanitary hypotheses</h1>
-      <p class="subtitle">
-        Hidden vector-mediated links between quarantine-regulated plant pathogens,
-        derived from EPPO data. Pairs of viruses or bacteria sharing an arthropod or
-        nematode vector, scored by vector specificity, host novelty, and evidence confidence.
-      </p>
-      <p class="meta">
-        <strong>{qlistCounts.total}</strong> candidate pairs from
-        <strong>{qlistCounts.A1}</strong> A1 ·
-        <strong>{qlistCounts.A2}</strong> A2 ·
-        <strong>{qlistCounts.RNQP}</strong> RNQP seeds.
-        <strong>{verifiedCount}</strong> with documented (K-K) vector transmission,
-        <strong>{potentialCount}</strong> potential.
-      </p>
+    <div class="phyto-landing">
+      <h1>{t.heroTitle}</h1>
+      <p class="subtitle">{t.heroSub}</p>
     </div>
   </section>
 
-  <div class="hyp-filters">
-    <div class="container">
-      <div class="phyto-filters">
-        <div class="phyto-filter-group" role="radiogroup" aria-label="Regulatory status">
-          <button type="button" class="phyto-pill phyto-pill--active" data-qlist="">All ({qlistCounts.total})</button>
-          <button type="button" class="phyto-pill" data-qlist="A1">A1 ({qlistCounts.A1})</button>
-          <button type="button" class="phyto-pill" data-qlist="A2">A2 ({qlistCounts.A2})</button>
-          <button type="button" class="phyto-pill" data-qlist="RNQP">RNQP ({qlistCounts.RNQP})</button>
-        </div>
-        <label class="hyp-checkbox">
-          <input type="checkbox" id="phyto-hide-potential" />
-          Hide potential transmission ({potentialCount})
-        </label>
-        <button type="button" class="hyp-reset" id="phyto-reset">Reset</button>
-      </div>
-    </div>
-  </div>
-
-  <section class="phyto-list-section">
-    <div class="container">
-      <ul class="phyto-list">
-        {main.map((r) => (
-          <li class="phyto-card" data-qlist={r.virus_a_qlist} data-potential={r.potential ? 'true' : 'false'}>
-            <a href={`/phyto/${r._id}/`} class="phyto-card__link">
-              <div class="phyto-card__chain">
-                <span class="phyto-card__node">{r.virus_a}</span>
-                <span class="phyto-card__arrow">→</span>
-                <span class="phyto-card__vector">via {r.vector}</span>
-                <span class="phyto-card__arrow">→</span>
-                <span class="phyto-card__node phyto-card__node--target">{r.virus_c ?? r.virus_c_eppo}</span>
-              </div>
-              <div class="phyto-card__badges">
-                <span class={`hyp-badge hyp-badge--qlist-${r.virus_a_qlist.toLowerCase()}`}>RU {r.virus_a_qlist}</span>
-                <span class={`hyp-badge hyp-badge--quality-${r._quality}`}>combined {r.combined_score == null ? '—' : r.combined_score.toFixed(3)}</span>
-                <span class="hyp-badge hyp-badge--conf">{r.confidence}</span>
-                {r.potential && <span class="hyp-badge hyp-badge--potential">potential</span>}
-                {r.virus_c_distribution && r.virus_c_distribution.length > 0 && (
-                  <span class="phyto-card__countries">{r.virus_c_distribution.length} countries</span>
-                )}
-              </div>
-            </a>
-          </li>
+  <section class="phyto-clusters-section">
+    <div class="phyto-landing">
+      <h2 class="phyto-clusters-title">{t.clustersTitle}</h2>
+      <p class="phyto-clusters-sub">{t.clustersSub}</p>
+      <KingdomLegend />
+      <div class="phyto-clusters">
+        {clusters.map((cl) => (
+          <article class="phyto-cluster">
+            <p class="phyto-cluster__eyebrow">Патосистема</p>
+            <h3 class="phyto-cluster__title">{cl.vectorGenus} · {cl.domCulture}</h3>
+            <div class="phyto-cluster__chips">
+              <span class="phyto-chip phyto-chip--lead">{t.pairsLabel(cl.nPairs)}</span>
+              <details class="phyto-cluster__det">
+                <summary class="phyto-chip phyto-chip--toggle">{t.culturesLabel(cl.cultureGenera.length)}</summary>
+                <div class="phyto-cluster__det-body">
+                  {cl.cultureGenera.map((g) => <span class="phyto-tag">{g}</span>)}
+                </div>
+              </details>
+              <details class="phyto-cluster__det">
+                <summary class="phyto-chip phyto-chip--toggle">{t.countriesLabel(cl.countryCodes.length)}</summary>
+                <div class="phyto-cluster__det-body">
+                  {cl.countryCodes.map((c) => <span class="phyto-tag phyto-tag--mono">{c}</span>)}
+                </div>
+              </details>
+            </div>
+            <ul class="phyto-cluster__paths">
+              {cl.pathogens.map((p) => (
+                <li class="phyto-cluster__path-item">
+                  <KingdomDot name={p.name} />
+                  <a class="phyto-cluster__path eppo-link" href={eppoUrl(p.eppo)} target="_blank" rel="noopener">{p.name}<span class="eppo-link__ext" aria-hidden="true">↗</span></a>
+                </li>
+              ))}
+            </ul>
+            <a class="phyto-cluster__more" href={`/phyto/corroborated/?vector=${encodeURIComponent(cl.vectorGenus)}`}>{t.seeLabel(cl.nPairs)}</a>
+          </article>
         ))}
-      </ul>
-      <p class="phyto-empty" id="phyto-empty" hidden>No hypotheses match the current filters.</p>
-    </div>
-  </section>
+      </div>
 
-  <section class="phyto-disclaimer-section">
-    <div class="container">
-      <div class="phyto-disclaimer">
-        <strong>Coverage caveat.</strong> Data are limited by EPPO's vector annotations.
-        Many quarantine pathogens that spread primarily via planting material, seed,
-        soil, or mechanical contact (most viroids, several nepoviruses spreading through
-        infected rootstock, Pospiviroids, etc.) carry no vector records in EPPO and
-        therefore do not appear here. Edges labelled <em>potential</em> mean at least
-        one leg of the chain was annotated as a potential — not confirmed — vector
-        relationship.
+      <div class="phyto-cta-block">
+        <a class="phyto-cta-big" href="/phyto/corroborated/">{t.cta}</a>
+        <p class="phyto-cta-small">
+          <a href="/phyto/catalog/">{t.catalogLink}</a>
+          <span class="phyto-cta-sep">·</span>
+          <a href="/phyto/methodology/">{t.methodLink}</a>
+        </p>
       </div>
     </div>
   </section>
 </Layout>
 
-<script>
-  (() => {
-    const pills = Array.from(document.querySelectorAll('.phyto-pill')) as HTMLButtonElement[];
-    const hidePotential = document.getElementById('phyto-hide-potential') as HTMLInputElement | null;
-    const reset = document.getElementById('phyto-reset') as HTMLButtonElement | null;
-    const cards = Array.from(document.querySelectorAll('.phyto-card')) as HTMLElement[];
-    const empty = document.getElementById('phyto-empty') as HTMLElement | null;
-    let activeQlist = '';
-
-    function apply() {
-      let visible = 0;
-      cards.forEach((card) => {
-        const q = card.getAttribute('data-qlist') ?? '';
-        const isPotential = card.getAttribute('data-potential') === 'true';
-        const matchQ = !activeQlist || q === activeQlist;
-        const matchPotential = !hidePotential?.checked || !isPotential;
-        const show = matchQ && matchPotential;
-        card.hidden = !show;
-        if (show) visible++;
-      });
-      if (empty) empty.hidden = visible !== 0;
-    }
-
-    pills.forEach((pill) => {
-      pill.addEventListener('click', () => {
-        activeQlist = pill.getAttribute('data-qlist') ?? '';
-        pills.forEach((p) => p.classList.toggle('phyto-pill--active', p === pill));
-        apply();
-      });
-    });
-    hidePotential?.addEventListener('change', apply);
-    reset?.addEventListener('click', () => {
-      activeQlist = '';
-      pills.forEach((p) => p.classList.toggle('phyto-pill--active', (p.getAttribute('data-qlist') ?? '') === ''));
-      if (hidePotential) hidePotential.checked = false;
-      apply();
-    });
-  })();
-</script>
-
 <style>
-  /* Reuses .hyp-hero, .hyp-filters, .hyp-checkbox, .hyp-reset, .hyp-badge from global.css */
-
-  .phyto-filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    align-items: center;
+  /* Reuses .hyp-hero from global.css. */
+  .phyto-landing {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 0 var(--space-6);
   }
-  .phyto-filter-group {
-    display: inline-flex;
-    gap: var(--space-2);
-    flex-wrap: wrap;
+  .phyto-clusters-section { padding: var(--space-8) 0 var(--space-16); }
+  .phyto-clusters-title {
+    font-size: var(--text-xl);
+    font-weight: var(--weight-bold);
+    color: var(--text-primary);
+    letter-spacing: var(--tracking-tight);
+    margin: 0 0 var(--space-2);
   }
-  .phyto-pill {
-    font-family: inherit;
+  .phyto-clusters-sub {
     font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-    color: var(--text-secondary);
-    background: var(--bg-card);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-md);
-    padding: 8px 14px;
-    cursor: pointer;
-    transition: border-color .15s, color .15s, background .15s;
-    white-space: nowrap;
+    color: var(--text-tertiary);
+    margin: 0 0 var(--space-6);
+    max-width: 70ch;
   }
-  .phyto-pill:hover { border-color: var(--accent); color: var(--accent); }
-  .phyto-pill--active {
-    background: var(--accent);
-    color: var(--text-inverse);
-    border-color: var(--accent);
+  /* 2×2 on desktop/tablet, single column on mobile; equal-height cells. */
+  .phyto-clusters {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    align-items: stretch;
   }
-  .phyto-pill--active:hover {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
-    color: var(--text-inverse);
+  @media (min-width: 720px) {
+    .phyto-clusters { grid-template-columns: repeat(2, 1fr); }
   }
-
-  .phyto-list-section {
-    padding: var(--space-8) 0 var(--space-12);
-  }
-  .phyto-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
+  .phyto-cluster {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
-  }
-  .phyto-card {
+    height: 100%;
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
-    transition: border-color .15s, transform .12s, box-shadow .15s;
+    padding: 0.95rem 1.05rem;
+    transition: border-color .15s, box-shadow .15s, transform .12s;
   }
-  .phyto-card:hover {
+  .phyto-cluster:hover {
     border-color: var(--accent);
+    box-shadow: 0 6px 20px -12px rgba(15, 23, 42, .18);
     transform: translateY(-1px);
-    box-shadow: 0 4px 14px -8px rgba(15, 23, 42, .15);
   }
-  .phyto-card__link {
-    display: block;
-    padding: var(--space-4) var(--space-6);
-    text-decoration: none;
-    color: inherit;
-  }
-  .phyto-card__chain {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2) var(--space-3);
+  .phyto-cluster__eyebrow {
+    margin: 0 0 3px;
     font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    color: var(--text-primary);
-    margin-bottom: var(--space-3);
-    line-height: var(--leading-snug);
-  }
-  .phyto-card__node {
-    font-weight: var(--weight-semibold);
-    color: var(--text-primary);
-  }
-  .phyto-card__node--target { color: var(--accent); }
-  .phyto-card__arrow {
+    font-size: 11px;
+    font-weight: var(--weight-medium);
+    text-transform: uppercase;
+    letter-spacing: .06em;
     color: var(--text-muted);
-    font-weight: var(--weight-normal);
   }
-  .phyto-card__vector {
-    color: var(--text-secondary);
-    font-style: italic;
+  .phyto-cluster__title {
+    font-size: var(--text-lg);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+    margin: 0 0 0.7rem;
+    letter-spacing: var(--tracking-tight);
+    line-height: var(--leading-tight);
   }
-  .phyto-card__badges {
+
+  /* One chip family: lead (pairs) + toggles (cultures / countries) */
+  .phyto-cluster__chips {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 0.7rem;
+  }
+  .phyto-chip {
+    display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-  }
-  .phyto-card__countries {
     font-size: var(--text-xs);
-    color: var(--text-tertiary);
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Domain-specific badges (extending .hyp-badge from global.css) */
-  .hyp-badge--qlist-a1 { background: var(--state-error-bg); color: var(--state-error); }
-  .hyp-badge--qlist-a2 { background: var(--state-warning-bg); color: var(--state-warning); }
-  .hyp-badge--qlist-rnqp { background: var(--bg-section); color: var(--text-tertiary); }
-  .hyp-badge--quality-high { background: var(--quality-high-bg); color: var(--quality-high); font-family: var(--font-mono); }
-  .hyp-badge--quality-mid { background: var(--quality-mid-bg); color: var(--quality-mid); font-family: var(--font-mono); }
-  .hyp-badge--quality-low { background: var(--quality-low-bg); color: var(--quality-low); font-family: var(--font-mono); }
-  .hyp-badge--conf {
-    background: var(--bg-section);
     color: var(--text-secondary);
-    font-family: var(--font-mono);
-  }
-  .hyp-badge--potential { background: var(--accent-bg); color: var(--accent); }
-
-  .phyto-empty {
-    text-align: center;
-    padding: var(--space-12) var(--space-6);
-    color: var(--text-tertiary);
-    font-size: var(--text-sm);
-  }
-  .phyto-disclaimer-section {
-    padding: var(--space-6) 0 var(--space-16);
-  }
-  .phyto-disclaimer {
     background: var(--bg-section);
     border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-    padding: var(--space-6);
-    font-size: var(--text-sm);
-    line-height: var(--leading-normal);
-    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    padding: 3px 9px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
   }
-  .phyto-disclaimer strong { color: var(--text-primary); font-weight: var(--weight-semibold); }
-  .phyto-disclaimer em { color: var(--accent); font-style: normal; font-weight: var(--weight-medium); }
+  .phyto-chip--lead { color: var(--accent); font-weight: var(--weight-semibold); }
+  .phyto-chip--toggle {
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .phyto-chip--toggle::-webkit-details-marker { display: none; }
+  .phyto-chip--toggle::after {
+    content: '';
+    width: 5px; height: 5px;
+    margin-left: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg) translateY(-1px);
+    opacity: .5;
+  }
+  .phyto-cluster__det {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .phyto-cluster__det[open] { flex-basis: 100%; }
+  .phyto-cluster__det[open] > .phyto-chip--toggle { border-color: var(--accent); color: var(--accent); }
+  .phyto-cluster__det[open] > .phyto-chip--toggle::after {
+    transform: rotate(-135deg) translateY(2px);
+    opacity: 1;
+  }
+  .phyto-cluster__det-body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: var(--space-2);
+  }
+  .phyto-tag {
+    font-size: var(--text-xs);
+    color: var(--text-tertiary);
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 1px 7px;
+  }
+  .phyto-tag--mono { font-family: var(--font-mono); }
 
-  @media (max-width: 720px) {
-    .phyto-card__chain { font-size: var(--text-xs); }
-    .phyto-card__countries { margin-left: 0; }
+  /* Pathogen list — even rhythm, grows to push the CTA to the bottom */
+  .phyto-cluster__paths {
+    list-style: none;
+    margin: 0 0 var(--space-5);
+    padding: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
+  .phyto-cluster__path-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  /* match the approved mock's slightly larger dot — landing only, component untouched */
+  .phyto-cluster__path-item :global(.phyto-kdot) { width: 9px; height: 9px; }
+  .phyto-cluster__path {
+    display: inline-block;
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    font-style: italic;
+    line-height: var(--leading-normal);
+    padding: 3px 0;
+  }
+  .eppo-link { text-decoration: none; color: inherit; }
+  .eppo-link:hover { color: var(--accent); }
+  .eppo-link__ext { font-size: 13px; opacity: 0.45; margin-left: 3px; font-style: normal; }
+  .eppo-link:hover .eppo-link__ext { opacity: 1; }
+
+  /* Secondary CTA, pinned to the bottom of every card with a divider */
+  .phyto-cluster__more {
+    margin-top: auto;
+    width: 100%;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--accent);
+    text-decoration: none;
+    padding-top: 9px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .phyto-cluster__more:hover { text-decoration: underline; }
+
+  .phyto-cta-block {
+    margin-top: var(--space-10);
+    text-align: center;
+  }
+  .phyto-cta-big {
+    display: inline-block;
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    color: var(--text-inverse);
+    background: var(--accent);
+    border-radius: var(--radius-md);
+    padding: 12px 28px;
+    text-decoration: none;
+    transition: background .15s;
+  }
+  .phyto-cta-big:hover { background: var(--accent-hover); }
+  .phyto-cta-small {
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-tertiary);
+  }
+  .phyto-cta-small a { color: var(--text-secondary); text-decoration: none; }
+  .phyto-cta-small a:hover { color: var(--accent); text-decoration: underline; }
+  .phyto-cta-sep { margin: 0 var(--space-2); color: var(--text-muted); }
 </style>

@@ -1,0 +1,32 @@
+---
+// Compact kingdom legend shown above any grid/list that uses kingdom dots.
+---
+<div class="phyto-klegend">
+  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--virus"></span>Вирус</span>
+  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--bacterium"></span>Бактерия</span>
+  <span class="phyto-klegend__item"><span class="phyto-klegend__dot phyto-klegend__dot--phytoplasma"></span>Фитоплазма</span>
+</div>
+<style>
+  .phyto-klegend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-5);
+  }
+  .phyto-klegend__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--text-tertiary);
+  }
+  .phyto-klegend__dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .phyto-klegend__dot--virus { background: var(--kingdom-virus); }
+  .phyto-klegend__dot--bacterium { background: var(--kingdom-bacterium); }
+  .phyto-klegend__dot--phytoplasma { background: var(--kingdom-phytoplasma); }
+</style>

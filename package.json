@@ -8,6 +8,7 @@
     "start": "astro dev",
     "build-og": "node scripts/build-og.mjs",
     "build": "npm run build-og && astro build",
+    "sync-phyto": "cp ../robertium/data/eppo_hypotheses.json public/data/phyto/hypotheses.json",
     "preview": "astro preview",
     "astro": "astro"
   },

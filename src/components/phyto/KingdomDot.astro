@@ -1,0 +1,22 @@
+---
+import { kingdomOf } from '../../lib/phyto';
+interface Props { name: string | null | undefined; }
+const { name } = Astro.props;
+const k = kingdomOf(name);
+const label = { virus: 'вирус', bacterium: 'бактерия', phytoplasma: 'фитоплазма', other: 'прочее' }[k];
+---
+<span class={`phyto-kdot phyto-kdot--${k}`} title={label} aria-hidden="true"></span>
+<style>
+  .phyto-kdot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--kingdom-other);
+  }
+  .phyto-kdot--virus { background: var(--kingdom-virus); }
+  .phyto-kdot--bacterium { background: var(--kingdom-bacterium); }
+  .phyto-kdot--phytoplasma { background: var(--kingdom-phytoplasma); }
+  .phyto-kdot--other { background: var(--kingdom-other); }
+</style>

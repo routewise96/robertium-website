@@ -1,0 +1,550 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import KingdomDot from '../../components/phyto/KingdomDot.astro';
+import KingdomLegend from '../../components/phyto/KingdomLegend.astro';
+import { eppoUrl } from '../../lib/phyto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Full hypothesis record (same shape used by /phyto and /phyto/[id]).
+interface PhytoRecord {
+  virus_a_eppo: string;
+  virus_a: string;
+  virus_a_qlist: 'A1' | 'A2' | 'RNQP';
+  vector_eppo: string;
+  vector: string;
+  vector_pathogen_count: number;
+  virus_c_eppo: string;
+  virus_c: string | null;
+  specificity: number;
+  novelty_score: number | null;
+  combined_score: number | null;
+  confidence: string;
+  confidence_score: number;
+  potential: boolean;
+  host_shared_count?: number;
+  host_union_count?: number;
+  host_jaccard?: number;
+  host_shared?: string[];
+  host_corroborated?: boolean;
+  geo_shared_count?: number;
+  geo_shared?: string[];
+  geo_overlap?: boolean;
+}
+// doubly_confirmed entries carry only the identifying triple + host overlap;
+// the full per-record fields (combined_score, vector_pathogen_count, qlist…)
+// live on `main`, so we read doubly_confirmed for membership and join to main.
+interface DoublyConfirmed {
+  virus_a_eppo: string;
+  vector_eppo: string;
+  virus_c_eppo: string;
+  host_shared_count: number;
+  host_shared: string[];
+}
+
+const dataPath = path.join(process.cwd(), 'public', 'data', 'phyto', 'hypotheses.json');
+const raw = JSON.parse(fs.readFileSync(dataPath, 'utf-8')) as {
+  main: PhytoRecord[];
+  doubly_confirmed?: DoublyConfirmed[];
+};
+
+// Same id scheme as the catalog (recordId) so links hit the existing detail pages.
+function recordId(r: { virus_a_eppo: string; vector_eppo: string; virus_c_eppo: string }): string {
+  return `${r.virus_a_eppo}-${r.vector_eppo}-${r.virus_c_eppo}`.toLowerCase();
+}
+
+const ruPlural = (n: number, one: string, few: string, many: string): string => {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+};
+
+// Narrow woody genera — the signal that separates a specific ecological
+// cluster (stone-fruit/grape nepoviruses) from broad polyphage overlap.
+const WOODY_GENERA = ['Prunus', 'Vitis', 'Rubus'];
+const isWoody = (name: string): boolean =>
+  WOODY_GENERA.some((g) => name === g || name.startsWith(`${g} `) || name.startsWith(`${g} `));
+
+// Strength of corroboration on the Jaccard metric: a specific vector PLUS a
+// focused, non-sparse, non-polyphage host overlap.
+const VECTOR_SPECIFIC_LIMIT = 6;   // vector carries <= 6 pathogens
+const HOST_SHARED_MIN = 2;         // >= 2 shared crops (1 is too thin even at jaccard >= 0.1)
+const HOST_UNION_MIN = 5;          // below this the overlap is too sparse to trust
+const HOST_UNION_MAX = 150;        // above this it's polyphage breadth, not specificity
+const HOST_JACCARD_MIN = 0.1;      // focused overlap
+type Strength = 'strong' | 'broad';
+function strengthOf(vpc: number, shared: number, union: number, jac: number): Strength {
+  return vpc <= VECTOR_SPECIFIC_LIMIT &&
+    shared >= HOST_SHARED_MIN &&
+    union >= HOST_UNION_MIN &&
+    union <= HOST_UNION_MAX &&
+    jac >= HOST_JACCARD_MIN
+    ? 'strong'
+    : 'broad';
+}
+
+const mainById = new Map(raw.main.map((r) => [recordId(r), r]));
+
+type Row = PhytoRecord & {
+  _id: string;
+  _strength: Strength;
+  _hsc: number;
+  _union: number;
+  _jac: number;
+  _hosts: string[];
+  _geo: number;
+  _triple: boolean;
+};
+
+// 1. Read doubly_confirmed for membership, enrich from main.
+const enriched: Row[] = (raw.doubly_confirmed ?? [])
+  .map((e) => mainById.get(recordId(e)))
+  .filter((m): m is PhytoRecord => Boolean(m))
+  .map((m) => {
+    const hsc = m.host_shared_count ?? 0;
+    const union = m.host_union_count ?? 0;
+    const jac = m.host_jaccard ?? 0;
+    return {
+      ...m,
+      _id: recordId(m),
+      _strength: strengthOf(m.vector_pathogen_count, hsc, union, jac),
+      _hsc: hsc,
+      _union: union,
+      _jac: jac,
+      _hosts: m.host_shared ?? [],
+      _geo: m.geo_shared_count ?? 0,
+      _triple: Boolean(m.host_corroborated && m.geo_overlap),
+    };
+  });
+
+// 1b. Dedup directional duplicates: key = unordered {A,C} + vector; keep the
+// higher combined_score.
+const dedup = new Map<string, Row>();
+for (const r of enriched) {
+  const pair = [r.virus_a_eppo, r.virus_c_eppo].sort().join('|');
+  const key = `${pair}|${r.vector_eppo}`;
+  const kept = dedup.get(key);
+  if (!kept || (r.combined_score ?? 0) > (kept.combined_score ?? 0)) dedup.set(key, r);
+}
+
+// 2. Sort: sparse pairs (union < HOST_UNION_MIN) sink to the very bottom; then
+// strength is primary (strong above broad); triple_confirmed (host + geo) is
+// the next key; host_jaccard desc is last. Geography is a CONFIDENCE FLAG, not
+// a ranking key — we never sort by the number of shared countries.
+const isSparse = (r: Row): boolean => r._union < HOST_UNION_MIN;
+const strengthRank = (r: Row): number => (r._strength === 'strong' ? 0 : 1);
+const rows = Array.from(dedup.values()).sort((a, b) => {
+  const sa = isSparse(a) ? 1 : 0;
+  const sb = isSparse(b) ? 1 : 0;
+  if (sa !== sb) return sa - sb;
+  if (strengthRank(a) !== strengthRank(b)) return strengthRank(a) - strengthRank(b);
+  const ta = a._triple ? 0 : 1;
+  const tb = b._triple ? 0 : 1;
+  if (ta !== tb) return ta - tb;
+  return b._jac - a._jac || b._hsc - a._hsc || a.virus_a.localeCompare(b.virus_a);
+});
+
+const strongCount = rows.filter((r) => r._strength === 'strong').length;
+const broadCount = rows.length - strongCount;
+
+const t = {
+  pageTitle: 'Дважды подтверждённые гипотезы | Карантинные фитопатогены | Robertium',
+  pageDescription:
+    'Связи между карантинными фитопатогенами, подтверждённые сразу двумя независимыми сигналами EPPO: общим переносчиком и общим кругом культур-хозяев. Пересечение двух линий доказательства повышает доверие.',
+  heroTitle: 'Дважды подтверждённые связи',
+  heroLead:
+    'Эти гипотезы подтверждены сразу двумя независимыми сигналами EPPO: пара патогенов делит и переносчика, и круг культур-хозяев. Когда две линии доказательства совпадают, это уже не единичное наблюдение, а пересечение — и доверие к связи выше.',
+  heroSort:
+    'Список отсортирован по индексу Жаккара (host_jaccard = общие культуры / объединение): чем сфокусированнее перекрытие круга хозяев, тем выше. Наверху — сфокусированные подтверждения со специфичным переносчиком, прежде всего нематодные неповирусы (малина через Longidorus, косточковые и виноград через Xiphinema) и сосновая Bursaphelenchus через жука Monochamus. Ниже и с пометкой «широкохозяинная» — тосповирусы и Xylella: у них сотни хозяев, поэтому даже десятки общих культур означают широкий круг, а не специфику (помечены чипом «широкий круг хозяев»). Пары с очень малым объединением (менее 5 культур) опущены вниз — там Жаккар недостоверен. Роды Prunus / Vitis / Rubus подсвечены.',
+  statsTotal: 'дважды подтверждённых пар',
+  statsStrong: 'сильных',
+  statsBroad: 'широкохозяинных',
+  backToCatalog: '← Ко всему каталогу',
+  methodLink: 'Как это считается →',
+  viaLabel: 'через',
+  detailsLink: 'Подробнее →',
+  vectorNum: (n: number) => `вектор: ${n} ${ruPlural(n, 'патоген', 'патогена', 'патогенов')}`,
+  sharedNum: (n: number) => `общих культур: ${n}`,
+  unionNum: (n: number) => `в объединении: ${n}`,
+  jaccardNum: (j: number) => `jaccard ${j.toFixed(2)}`,
+  strongBadge: 'сильное',
+  broadBadge: 'широкохозяинная',
+  polyphageChip: 'широкий круг хозяев',
+  tripleBadge: 'тройное подтверждение',
+  geoNum: (n: number) => `совпадение по странам: ${n}`,
+  onlyStrong: 'Только сильные подтверждения',
+  reset: 'Сбросить',
+  emptyState: 'Ни одна гипотеза не соответствует текущему фильтру.',
+  disclaimer:
+    'Двойное подтверждение повышает доверие, но не доказывает причинно-следственную связь: совпадение переносчика и круга хозяев — это корреляция по данным EPPO. Пометка «широкохозяинная» означает, что общие хозяева отражают полифагию (широкий круг), а не специфику. Связи требуют экспертной проверки.',
+};
+---
+<Layout
+  title={t.pageTitle}
+  description={t.pageDescription}
+  current="phyto-corroborated"
+  lang="ru"
+>
+  <section class="hyp-hero">
+    <div class="container">
+      <h1>{t.heroTitle}</h1>
+      <p class="subtitle">{t.heroLead}</p>
+      <p class="phyto-hero-note">{t.heroSort}</p>
+      <p class="meta">
+        <strong>{rows.length}</strong> {t.statsTotal} ·
+        <strong>{strongCount}</strong> {t.statsStrong} ·
+        <strong>{broadCount}</strong> {t.statsBroad}.
+      </p>
+      <p class="phyto-hero-nav">
+        <a class="phyto-back-link" href="/phyto/catalog/">{t.backToCatalog}</a>
+        <a class="phyto-back-link" href="/phyto/methodology/#ranking">{t.methodLink}</a>
+      </p>
+    </div>
+  </section>
+
+  <div class="hyp-filters">
+    <div class="container">
+      <div class="phyto-filters">
+        <label class="hyp-checkbox">
+          <input type="checkbox" id="cor-only-strong" />
+          {t.onlyStrong} ({strongCount})
+        </label>
+        <button type="button" class="hyp-reset" id="cor-reset">{t.reset}</button>
+        <span class="phyto-vec-filter" id="cor-vec-filter" hidden>
+          Фильтр: вектор <strong id="cor-vec-name"></strong>
+          <a class="hyp-reset" href="/phyto/corroborated/">Сбросить</a>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <section class="phyto-list-section">
+    <div class="container">
+      <KingdomLegend />
+      <ul class="phyto-list">
+        {rows.map((r) => (
+          <li class="phyto-card" data-strength={r._strength} data-vector={r.vector.split(' ')[0]}>
+            <div class="phyto-card__link">
+              <div class="phyto-card__chain">
+                <span class="phyto-node-wrap"><KingdomDot name={r.virus_a} /><a class="phyto-card__node eppo-link" href={eppoUrl(r.virus_a_eppo)} target="_blank" rel="noopener">{r.virus_a}<span class="eppo-link__ext" aria-hidden="true">↗</span></a></span>
+                <span class="phyto-card__arrow">→</span>
+                <span class="phyto-card__vector">{t.viaLabel} <a class="eppo-link" href={eppoUrl(r.vector_eppo)} target="_blank" rel="noopener">{r.vector}<span class="eppo-link__ext" aria-hidden="true">↗</span></a></span>
+                <span class="phyto-card__arrow">→</span>
+                <span class="phyto-node-wrap"><KingdomDot name={r.virus_c} /><a class="phyto-card__node phyto-card__node--target eppo-link" href={eppoUrl(r.virus_c_eppo)} target="_blank" rel="noopener">{r.virus_c ?? r.virus_c_eppo}<span class="eppo-link__ext" aria-hidden="true">↗</span></a></span>
+              </div>
+              <div class="phyto-card__badges">
+                <span class={`hyp-badge hyp-badge--qlist-${r.virus_a_qlist.toLowerCase()}`}>RU {r.virus_a_qlist}</span>
+                {r._strength === 'strong'
+                  ? <span class="phyto-strength phyto-strength--strong">{t.strongBadge}</span>
+                  : <span class="phyto-strength phyto-strength--broad">{t.broadBadge}</span>}
+                {r._union > HOST_UNION_MAX && (
+                  <span class="phyto-polyphage" title="У этих патогенов сотни хозяев — много общих культур здесь не значит специфики">⚠ {t.polyphageChip}</span>
+                )}
+                {r._triple && (
+                  <span class="phyto-triple" title="Подтверждено тремя независимыми сигналами EPPO: общий переносчик, общий круг культур-хозяев и общий ареал стран">✓✓✓ {t.tripleBadge}</span>
+                )}
+              </div>
+              <div class="phyto-nums">
+                <span class={`phyto-num${r.vector_pathogen_count <= VECTOR_SPECIFIC_LIMIT ? ' phyto-num--specific' : ''}`}>{t.vectorNum(r.vector_pathogen_count)}</span>
+                <span class="phyto-num">{t.sharedNum(r._hsc)}</span>
+                <span class="phyto-num">{t.unionNum(r._union)}</span>
+                <span class="phyto-num phyto-num--jac">{t.jaccardNum(r._jac)}</span>
+                {r._geo > 0 && (
+                  <span class="phyto-num phyto-num--geo">{t.geoNum(r._geo)}</span>
+                )}
+              </div>
+              {r._hosts.length > 0 && (
+                <div class="phyto-card__hosts">
+                  {r._hosts.map((h) => (
+                    <span class={`phyto-host-chip${isWoody(h) ? ' phyto-host-chip--woody' : ''}`}>{h}</span>
+                  ))}
+                </div>
+              )}
+              <a href={`/phyto/${r._id}/`} class="phyto-card__more">{t.detailsLink}</a>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p class="phyto-empty" id="cor-empty" hidden>{t.emptyState}</p>
+    </div>
+  </section>
+
+  <section class="phyto-disclaimer-section">
+    <div class="container">
+      <div class="phyto-disclaimer">{t.disclaimer}</div>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  (() => {
+    const onlyStrong = document.getElementById('cor-only-strong') as HTMLInputElement | null;
+    const reset = document.getElementById('cor-reset') as HTMLButtonElement | null;
+    const cards = Array.from(document.querySelectorAll('.phyto-card')) as HTMLElement[];
+    const empty = document.getElementById('cor-empty') as HTMLElement | null;
+
+    // ?vector=<genus> deep-link from the landing flagship cards.
+    const vectorFilter = new URLSearchParams(window.location.search).get('vector');
+    if (vectorFilter) {
+      const banner = document.getElementById('cor-vec-filter');
+      const name = document.getElementById('cor-vec-name');
+      if (name) name.textContent = vectorFilter;
+      if (banner) banner.hidden = false;
+    }
+
+    function apply() {
+      let visible = 0;
+      cards.forEach((card) => {
+        const matchStrong = !onlyStrong?.checked || card.getAttribute('data-strength') === 'strong';
+        const matchVector = !vectorFilter || card.getAttribute('data-vector') === vectorFilter;
+        const show = matchStrong && matchVector;
+        card.hidden = !show;
+        if (show) visible++;
+      });
+      if (empty) empty.hidden = visible !== 0;
+    }
+    apply();
+    onlyStrong?.addEventListener('change', apply);
+    reset?.addEventListener('click', () => {
+      if (onlyStrong) onlyStrong.checked = false;
+      apply();
+    });
+  })();
+</script>
+
+<style>
+  /* Reuses .hyp-hero, .hyp-filters, .hyp-checkbox, .hyp-reset, .hyp-badge,
+     .container from global.css. .phyto-* are re-declared here because Astro
+     <style> is component-scoped (mirrors /phyto and /phyto/[id]). */
+
+  .phyto-hero-note {
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    color: var(--text-tertiary);
+    max-width: 70ch;
+    margin: var(--space-3) 0 0;
+  }
+  .phyto-hero-nav { margin: var(--space-4) 0 0; display: flex; flex-wrap: wrap; gap: var(--space-4); }
+  .phyto-back-link {
+    font-size: var(--text-sm);
+    color: var(--text-tertiary);
+    text-decoration: none;
+  }
+  .phyto-back-link:hover { color: var(--accent); text-decoration: underline; }
+
+  .phyto-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
+  }
+  /* Vector deep-link filter banner (?vector=) */
+  .phyto-vec-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-light);
+    border-radius: var(--radius-md);
+    padding: 6px 12px;
+  }
+  .phyto-vec-filter strong { color: var(--accent); font-style: italic; }
+
+  .phyto-list-section { padding: var(--space-8) 0 var(--space-12); }
+  .phyto-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 auto;          /* centre the column, symmetric side margins */
+    max-width: 820px;        /* keep cards from stretching too wide */
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  /* dot + pathogen name kept together as one chain item */
+  .phyto-node-wrap { display: inline-flex; align-items: center; gap: 6px; }
+  .phyto-card {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    transition: border-color .15s, transform .12s, box-shadow .15s;
+  }
+  .phyto-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 14px -8px rgba(15, 23, 42, .15);
+  }
+  .phyto-card__link {
+    display: block;
+    padding: var(--space-4) var(--space-6);
+    text-decoration: none;
+    color: inherit;
+  }
+  /* Stretched detail link: whole card → detail page; EPPO entity links sit above */
+  .phyto-card__more {
+    display: inline-block;
+    margin-top: var(--space-3);
+    font-size: var(--text-sm);
+    color: var(--text-tertiary);
+    text-decoration: none;
+  }
+  .phyto-card__more:hover { color: var(--accent); }
+  .phyto-card__more::after { content: ''; position: absolute; inset: 0; z-index: 0; }
+  .eppo-link {
+    position: relative;
+    z-index: 1;
+    text-decoration: none;
+    color: inherit;
+  }
+  .eppo-link:hover { color: var(--accent); }
+  .eppo-link__ext { font-size: 0.7em; opacity: 0.5; margin-left: 1px; }
+  .eppo-link:hover .eppo-link__ext { opacity: 1; }
+  .phyto-card__chain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+    margin-bottom: var(--space-3);
+    line-height: var(--leading-snug);
+  }
+  .phyto-card__node { font-weight: var(--weight-semibold); color: var(--text-primary); }
+  .phyto-card__node--target { color: var(--accent); }
+  .phyto-card__arrow { color: var(--text-muted); font-weight: var(--weight-normal); }
+  .phyto-card__vector { color: var(--text-secondary); font-style: italic; }
+  .phyto-card__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* qlist badges — same conventions as the catalog */
+  .hyp-badge--qlist-a1 { background: var(--state-error-bg); color: var(--state-error); }
+  .hyp-badge--qlist-a2 { background: var(--state-warning-bg); color: var(--state-warning); }
+  .hyp-badge--qlist-rnqp { background: var(--bg-section); color: var(--text-tertiary); }
+
+  /* Polyphage warning chip (host_union_count > 150) */
+  .phyto-polyphage {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--state-warning);
+    background: var(--state-warning-bg);
+    border-radius: var(--radius-sm);
+    padding: 3px 9px;
+  }
+
+  /* Strength of corroboration */
+  .phyto-strength {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    padding: 3px 9px;
+    border-radius: var(--radius-sm);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+  }
+  .phyto-strength--strong { background: var(--quality-high-bg); color: var(--quality-high); }
+  .phyto-strength--broad { background: var(--state-warning-bg); color: var(--state-warning); }
+
+  /* Triple confirmation: vector + host + geography */
+  .phyto-triple {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-bold);
+    padding: 3px 9px;
+    border-radius: var(--radius-sm);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wide);
+    color: var(--text-inverse);
+    background: var(--accent);
+  }
+
+  /* Explicit metric numbers: vpc / shared / union / jaccard */
+  .phyto-nums {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+  .phyto-num {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 2px 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .phyto-num--specific {
+    color: var(--accent);
+    background: var(--accent-bg);
+    border-color: var(--accent-light);
+    font-weight: var(--weight-medium);
+  }
+  .phyto-num--jac {
+    color: var(--quality-high);
+    background: var(--quality-high-bg);
+    border-color: var(--quality-high);
+    font-weight: var(--weight-semibold);
+  }
+  .phyto-num--geo {
+    color: var(--accent);
+    background: var(--accent-bg);
+    border-color: var(--accent-light);
+    font-weight: var(--weight-medium);
+  }
+
+  /* Shared culture hosts */
+  .phyto-card__hosts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: var(--space-3);
+  }
+  .phyto-host-chip {
+    display: inline-block;
+    padding: 2px 8px;
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+  .phyto-host-chip--woody {
+    background: var(--quality-high-bg);
+    border-color: var(--quality-high);
+    color: var(--quality-high);
+    font-weight: var(--weight-medium);
+  }
+
+  .phyto-empty {
+    text-align: center;
+    padding: var(--space-12) var(--space-6);
+    color: var(--text-tertiary);
+    font-size: var(--text-sm);
+  }
+  .phyto-disclaimer-section { padding: var(--space-6) 0 var(--space-16); }
+  .phyto-disclaimer {
+    background: var(--bg-section);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 720px) {
+    .phyto-card__chain { font-size: var(--text-xs); }
+  }
+</style>

@@ -9,6 +9,7 @@ interface Props {
   current?: string;
   canonical?: string;
   ogImage?: string;
+  lang?: string;
 }
 
 const {
@@ -17,13 +18,14 @@ const {
   current = '',
   canonical,
   ogImage = '/og/home.png',
+  lang = 'en',
 } = Astro.props;
 
 const canonicalURL = canonical ?? new URL(Astro.url.pathname, Astro.site).toString();
 const ogImageURL = new URL(ogImage, Astro.site).toString();
 ---
 <!DOCTYPE html>
-<html lang="en">
+<html lang={lang}>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

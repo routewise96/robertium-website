@@ -47,80 +47,128 @@ const { rec } = Astro.props as Props;
 
 const virusCDisplay = rec.virus_c ?? rec.virus_c_eppo;
 const chainTitle = `${rec.virus_a} → ${rec.vector} → ${virusCDisplay}`;
-const title = `${chainTitle} — phytosanitary hypothesis | Robertium`;
-const description = `Vector-mediated link between ${rec.virus_a} (${rec.virus_a_qlist} regulated) and ${virusCDisplay} via ${rec.vector}. Specificity ${rec.specificity.toFixed(3)}, confidence ${rec.confidence}.`;
 
 const fmt = (n: number | null | undefined, digits = 3) =>
   n == null ? '—' : n.toFixed(digits);
 
+const eppoUrl = (code: string): string => `https://gd.eppo.int/taxon/${code}`;
+
+// Split a bibref string into plain-text and clickable DOI/URL segments.
+type Seg = { t: 'text' | 'link'; v: string; href?: string };
+function linkifyBibref(text: string): Seg[] {
+  const re = /(https?:\/\/[^\s)]+|10\.\d{4,9}\/[^\s)]+)/g;
+  const segs: Seg[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    let tok = m[0];
+    let trail = '';
+    const punct = tok.match(/[.,;]+$/);
+    if (punct) { trail = punct[0]; tok = tok.slice(0, -trail.length); }
+    if (m.index > last) segs.push({ t: 'text', v: text.slice(last, m.index) });
+    segs.push({ t: 'link', v: tok, href: tok.startsWith('http') ? tok : `https://doi.org/${tok}` });
+    if (trail) segs.push({ t: 'text', v: trail });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) segs.push({ t: 'text', v: text.slice(last) });
+  return segs;
+}
+
+const ruPlural = (n: number, one: string, few: string, many: string): string => {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 14) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+};
+
 const altnames = (rec.virus_c_altname ?? []).slice(0, 12);
 const hosts = rec.virus_c_hosts ?? [];
 const distribution = rec.virus_c_distribution ?? [];
+
+const t = {
+  pageTitle: `${chainTitle} — карантинный фитопатоген | Robertium`,
+  pageDescription: `Векторно-опосредованная связь: ${rec.virus_a} (${rec.virus_a_qlist}) и ${virusCDisplay} через переносчика ${rec.vector}. Специфичность ${rec.specificity.toFixed(3)}, достоверность ${rec.confidence}.`,
+  eyebrow: 'Карантинный фитопатоген',
+  metaSource: 'EPPO источника',
+  metaVector: 'EPPO переносчика',
+  metaTarget: 'EPPO мишени',
+  potentialBadge: 'потенциальная',
+  backLink: '← Ко всем гипотезам',
+  scoringTitle: 'Оценка',
+  scoringSub: 'Все четыре показателя безразмерны. Итоговый балл — произведение специфичности, удалённости хозяев и достоверности.',
+  specificityLabel: 'Специфичность',
+  specificityHint: (n: number) =>
+    `1 / число патогенов на переносчике — этот переносчик несёт ${n} ${ruPlural(n, 'патоген', 'патогена', 'патогенов')} в EPPO.`,
+  noveltyLabel: 'Удалённость хозяев',
+  noveltyHint: '1.0 = нет общих хозяев · 0.5 = общее семейство · 0.2 = общий род · 0.0 = общий вид.',
+  confidenceLabel: 'Достоверность',
+  confidenceHint: 'K = подтверждённый переносчик (1.0), P = потенциальный (0.5); перемножаются оба ребра.',
+  combinedLabel: 'Итог',
+  combinedHint: 'специфичность × удалённость хозяев × достоверность',
+  distributionTitle: (c: string) => `Распространение: ${c}`,
+  distributionSub: (n: number) =>
+    `Страны с зарегистрированным присутствием по EPPO Global Database (${n} ISO-кодов).`,
+  hostsTitle: (c: string) => `Растения-хозяева: ${c}`,
+  hostsSub: (n: number) =>
+    `Топ-${n} таксонов-хозяев по EPPO; классы по категоризации хозяев EPPO.`,
+  synonymsTitle: (c: string) => `Синонимы: ${c}`,
+  sourcesTitle: 'Источники',
+};
 ---
-<Layout title={title} description={description} current="phyto">
+<Layout title={t.pageTitle} description={t.pageDescription} current="phyto-catalog" lang="ru">
   <main class="hyp-page">
     <section class="hyp-page__hero">
       <div class="container--narrow">
-        <p class="hyp-page__eyebrow">Phytosanitary hypothesis</p>
+        <p class="hyp-page__eyebrow">{t.eyebrow}</p>
         <h1 class="hyp-page__title">
-          <span class="hyp-page__entity">{rec.virus_a}</span>
+          <a class="hyp-page__entity eppo-link" href={eppoUrl(rec.virus_a_eppo)} target="_blank" rel="noopener">{rec.virus_a}<span class="eppo-link__ext" aria-hidden="true">↗</span></a>
           <span class="hyp-page__arrow">→</span>
-          <span class="hyp-page__entity phyto-vector-pill">{rec.vector}</span>
+          <a class="hyp-page__entity phyto-vector-pill eppo-link" href={eppoUrl(rec.vector_eppo)} target="_blank" rel="noopener">{rec.vector}<span class="eppo-link__ext" aria-hidden="true">↗</span></a>
           <span class="hyp-page__arrow">→</span>
-          <span class="hyp-page__entity">{virusCDisplay}</span>
+          <a class="hyp-page__entity eppo-link" href={eppoUrl(rec.virus_c_eppo)} target="_blank" rel="noopener">{virusCDisplay}<span class="eppo-link__ext" aria-hidden="true">↗</span></a>
         </h1>
         <div class="hyp-page__meta">
-          <span class="hyp-page__meta-item">Source EPPO: <strong>{rec.virus_a_eppo}</strong></span>
-          <span class="hyp-page__meta-item">Vector EPPO: <strong>{rec.vector_eppo}</strong></span>
-          <span class="hyp-page__meta-item">Target EPPO: <strong>{rec.virus_c_eppo}</strong></span>
+          <span class="hyp-page__meta-item">{t.metaSource}: <strong>{rec.virus_a_eppo}</strong></span>
+          <span class="hyp-page__meta-item">{t.metaVector}: <strong>{rec.vector_eppo}</strong></span>
+          <span class="hyp-page__meta-item">{t.metaTarget}: <strong>{rec.virus_c_eppo}</strong></span>
         </div>
         <div class="phyto-badges">
           <span class={`hyp-badge hyp-badge--qlist-${rec.virus_a_qlist.toLowerCase()}`}>RU {rec.virus_a_qlist}</span>
           <span class="hyp-badge hyp-badge--conf">{rec.confidence}</span>
-          {rec.potential && <span class="hyp-badge hyp-badge--potential">potential</span>}
+          {rec.potential && <span class="hyp-badge hyp-badge--potential">{t.potentialBadge}</span>}
         </div>
         <p class="hyp-page__nav">
-          <a class="hyp-page__back" href="/phyto/">← Back to all phytosanitary hypotheses</a>
+          <a class="hyp-page__back" href="/phyto/catalog/">{t.backLink}</a>
         </p>
       </div>
     </section>
 
     <section class="hyp-page__body">
       <div class="container--narrow">
-        <h2 class="phyto-section-title">Scoring</h2>
-        <p class="phyto-section-sub">
-          All four factors are dimensionless. The combined score is the product of specificity,
-          novelty, and confidence.
-        </p>
+        <h2 class="phyto-section-title">{t.scoringTitle}</h2>
+        <p class="phyto-section-sub">{t.scoringSub}</p>
         <div class="phyto-metrics">
           <div class="phyto-metric">
             <div class="phyto-metric__num">{fmt(rec.specificity)}</div>
-            <div class="phyto-metric__label">Specificity</div>
-            <div class="phyto-metric__hint">
-              1 / pathogens-per-vector — this vector carries {rec.vector_pathogen_count}
-              {rec.vector_pathogen_count === 1 ? 'pathogen' : 'pathogens'} in EPPO.
-            </div>
+            <div class="phyto-metric__label">{t.specificityLabel}</div>
+            <div class="phyto-metric__hint">{t.specificityHint(rec.vector_pathogen_count)}</div>
           </div>
           <div class="phyto-metric">
             <div class="phyto-metric__num">{fmt(rec.novelty_score, 2)}</div>
-            <div class="phyto-metric__label">Host novelty</div>
-            <div class="phyto-metric__hint">
-              1.0 = no host overlap · 0.5 = shared family · 0.2 = shared genus · 0.0 = shared species.
-            </div>
+            <div class="phyto-metric__label">{t.noveltyLabel}</div>
+            <div class="phyto-metric__hint">{t.noveltyHint}</div>
           </div>
           <div class="phyto-metric">
             <div class="phyto-metric__num">{fmt(rec.confidence_score, 2)}</div>
-            <div class="phyto-metric__label">Confidence ({rec.confidence})</div>
-            <div class="phyto-metric__hint">
-              K = known vector (1.0), P = potential vector (0.5); both edges multiplied.
-            </div>
+            <div class="phyto-metric__label">{t.confidenceLabel} ({rec.confidence})</div>
+            <div class="phyto-metric__hint">{t.confidenceHint}</div>
           </div>
           <div class="phyto-metric phyto-metric--combined">
             <div class="phyto-metric__num">{fmt(rec.combined_score)}</div>
-            <div class="phyto-metric__label">Combined</div>
-            <div class="phyto-metric__hint">
-              specificity × novelty × confidence
-            </div>
+            <div class="phyto-metric__label">{t.combinedLabel}</div>
+            <div class="phyto-metric__hint">{t.combinedHint}</div>
           </div>
         </div>
       </div>
@@ -129,10 +177,8 @@ const distribution = rec.virus_c_distribution ?? [];
     {distribution.length > 0 && (
       <section class="phyto-section">
         <div class="container--narrow">
-          <h2 class="phyto-section-title">Distribution of {virusCDisplay}</h2>
-          <p class="phyto-section-sub">
-            Countries with reported presence per EPPO Global Database ({distribution.length} ISO codes).
-          </p>
+          <h2 class="phyto-section-title">{t.distributionTitle(virusCDisplay)}</h2>
+          <p class="phyto-section-sub">{t.distributionSub(distribution.length)}</p>
           <div class="phyto-chips">
             {distribution.map((iso) => <span class="phyto-chip">{iso}</span>)}
           </div>
@@ -143,10 +189,8 @@ const distribution = rec.virus_c_distribution ?? [];
     {hosts.length > 0 && (
       <section class="phyto-section">
         <div class="container--narrow">
-          <h2 class="phyto-section-title">Hosts of {virusCDisplay}</h2>
-          <p class="phyto-section-sub">
-            Top {hosts.length} host taxa from EPPO; class labels per EPPO host categorisation.
-          </p>
+          <h2 class="phyto-section-title">{t.hostsTitle(virusCDisplay)}</h2>
+          <p class="phyto-section-sub">{t.hostsSub(hosts.length)}</p>
           <ul class="phyto-host-list">
             {hosts.map((h) => (
               <li class="phyto-host">
@@ -163,7 +207,7 @@ const distribution = rec.virus_c_distribution ?? [];
     {altnames.length > 0 && (
       <section class="phyto-section">
         <div class="container--narrow">
-          <h2 class="phyto-section-title">Synonyms for {virusCDisplay}</h2>
+          <h2 class="phyto-section-title">{t.synonymsTitle(virusCDisplay)}</h2>
           <ul class="phyto-altnames">
             {altnames.map((n) => <li class="phyto-altname">{n}</li>)}
           </ul>
@@ -174,17 +218,21 @@ const distribution = rec.virus_c_distribution ?? [];
     {(rec.bibref_a_vector || rec.bibref_vector_c) && (
       <section class="phyto-section phyto-section--last">
         <div class="container--narrow">
-          <h2 class="phyto-section-title">Source citations</h2>
+          <h2 class="phyto-section-title">{t.sourcesTitle}</h2>
           {rec.bibref_a_vector && (
             <div class="phyto-bibref">
               <h3 class="phyto-bibref__title">{rec.virus_a} ↔ {rec.vector}</h3>
-              <pre class="phyto-bibref__body">{rec.bibref_a_vector}</pre>
+              <pre class="phyto-bibref__body">{linkifyBibref(rec.bibref_a_vector).map((s) => (
+                s.t === 'link' ? <a href={s.href} target="_blank" rel="noopener">{s.v}</a> : s.v
+              ))}</pre>
             </div>
           )}
           {rec.bibref_vector_c && (
             <div class="phyto-bibref">
               <h3 class="phyto-bibref__title">{rec.vector} ↔ {virusCDisplay}</h3>
-              <pre class="phyto-bibref__body">{rec.bibref_vector_c}</pre>
+              <pre class="phyto-bibref__body">{linkifyBibref(rec.bibref_vector_c).map((s) => (
+                s.t === 'link' ? <a href={s.href} target="_blank" rel="noopener">{s.v}</a> : s.v
+              ))}</pre>
             </div>
           )}
         </div>
@@ -226,6 +274,11 @@ const distribution = rec.virus_c_distribution ?? [];
     padding: 6px 12px;
     font-size: var(--text-base);
   }
+  /* EPPO taxon links (entity names → gd.eppo.int/taxon/{code}) */
+  .eppo-link { text-decoration: none; color: inherit; }
+  .eppo-link:hover { color: var(--accent); }
+  .eppo-link__ext { font-size: 0.7em; opacity: 0.55; margin-left: 2px; }
+  .eppo-link:hover .eppo-link__ext { opacity: 1; }
   .phyto-vector-pill {
     background: var(--accent-bg);
     border-color: var(--accent-light);
@@ -401,6 +454,11 @@ const distribution = rec.virus_c_distribution ?? [];
     white-space: pre-wrap;
     word-wrap: break-word;
     margin: 0;
+  }
+  .phyto-bibref__body a {
+    color: var(--accent);
+    text-decoration: underline;
+    word-break: break-all;
   }
 
   .hyp-badge--qlist-a1 { background: var(--state-error-bg); color: var(--state-error); }
