@@ -360,8 +360,14 @@ function activePage(slug: string, prefix: string): boolean {
 
   @media (max-width: 768px) {
     .site-nav__hamburger { display: inline-flex; }
+    /* The desktop header uses backdrop-filter, which makes it the containing
+       block for position:fixed descendants and traps the mobile menu panel
+       inside the 64px bar (so content paints over it). Drop the filter on
+       mobile so the panel is fixed to the viewport and stacks above content. */
+    .site-header { -webkit-backdrop-filter: none; backdrop-filter: none; }
     .site-nav {
       position: fixed;
+      z-index: 1000;
       top: 64px;
       left: 0;
       right: 0;
