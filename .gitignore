@@ -8,3 +8,4 @@ dist/
 .env.production
 .dev.vars
 .wrangler/
+scripts/__pycache__/
