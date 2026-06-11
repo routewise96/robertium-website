@@ -1,0 +1,536 @@
+---
+import Layout from '../layouts/Layout.astro';
+import fs from 'node:fs';
+import path from 'node:path';
+
+interface TrackerRow {
+  hypothesis_id: number;
+  drug: string;
+  mediator: string;
+  outcome: string;
+  domain_source: string;
+  domain_target: string;
+  quality_tier: 'high' | 'mid';
+  score: number | null;
+  status: 'pending' | 'partial_support' | 'strong_support';
+  prediction_date: string | null;
+  frozen_at: string | null;
+  baseline_pmid_count: number;
+  current_pmid_count: number;
+  new_pmids_since_freeze: Array<{
+    pmid: string;
+    title: string | null;
+    pubdate: string | null;
+    year: number | null;
+    first_seen_check_date: string;
+  }> | null;
+  baseline_trial_count: number;
+  baseline_trial_nct_ids: string[] | null;
+  new_trial_nct_ids: string[] | null;
+  last_check_date: string | null;
+  last_checked_at: string | null;
+  support_first_seen_at: string | null;
+  a_to_b_evidence_count: number | null;
+  b_to_c_evidence_count: number | null;
+  direct_a_to_c_count: number | null;
+  a_to_b_predicate: string | null;
+  b_to_c_predicate: string | null;
+  outreach_quality: 'high' | 'mid';
+  outreach_score: number | null;
+  novelty: 'novel_candidate' | 'known_indication' | 'not_assessed';
+  ot_nonliterature_score: number | null;
+}
+
+interface TrackerPayload {
+  metadata: {
+    snapshot_name: string;
+    prediction_date: string;
+    exported_at: string;
+    total: number;
+    strong_support: number;
+    partial_support: number;
+    pending: number;
+    total_new_pmids: number;
+    methodology: {
+      what_this_tracks: string;
+      pubmed_match_criteria: string;
+      status_thresholds: Record<string, string>;
+      evidence_at_prediction: string;
+      disclaimer: string;
+    };
+  };
+  spotlight_rows: TrackerRow[];
+  rows: TrackerRow[];
+}
+
+const dataPath = path.join(process.cwd(), 'public', 'data', 'tracker.json');
+const data = JSON.parse(fs.readFileSync(dataPath, 'utf-8')) as TrackerPayload;
+const m = data.metadata;
+
+const domainSources: string[] = [...new Set(data.rows.map(r => r.domain_source))].sort();
+
+const topSpotlight: TrackerRow[] = data.spotlight_rows ?? [];
+---
+<Layout
+  title="Prediction Ledger | Robertium"
+  description={`Robertium Prediction Ledger — tracking ${m.total} cross-domain drug repurposing hypotheses frozen on ${m.prediction_date}. ${m.strong_support} with strong new evidence, ${m.partial_support} with partial support.`}
+  current="tracker"
+  ogImage="/og/home.png"
+>
+  <section class="tracker-hero">
+    <div class="container">
+      <h1>Prediction Ledger</h1>
+      <p class="tracker-subtitle">
+        Robertium froze <strong>{m.total.toLocaleString()} cross-domain drug repurposing predictions</strong> on <strong>{m.prediction_date}</strong> (snapshot <code>{m.snapshot_name}</code>).
+        This ledger tracks new PubMed literature that has accumulated since that date — it is not a proof system.
+      </p>
+    </div>
+  </section>
+
+  <section class="tracker-stats">
+    <div class="container">
+      <div class="tracker-stats-grid">
+        <div class="tracker-stat">
+          <span class="tracker-stat-num">{m.total.toLocaleString()}</span>
+          <span class="tracker-stat-label">Predictions tracked</span>
+        </div>
+        <div class="tracker-stat">
+          <span class="tracker-stat-num tracker-stat--strong">{m.strong_support}</span>
+          <span class="tracker-stat-label">Strong support</span>
+        </div>
+        <div class="tracker-stat">
+          <span class="tracker-stat-num tracker-stat--partial">{m.partial_support}</span>
+          <span class="tracker-stat-label">Partial support</span>
+        </div>
+        <div class="tracker-stat">
+          <span class="tracker-stat-num tracker-stat--pending">{m.pending.toLocaleString()}</span>
+          <span class="tracker-stat-label">Pending</span>
+        </div>
+        <div class="tracker-stat">
+          <span class="tracker-stat-num">{m.total_new_pmids}</span>
+          <span class="tracker-stat-label">New confirmations (total PMIDs)</span>
+        </div>
+      </div>
+      <p class="tracker-stats-foot">
+        Snapshot <code>{m.snapshot_name}</code> · Frozen <time datetime={m.prediction_date}>{m.prediction_date}</time>
+        · Exported <time datetime={m.exported_at}>{m.exported_at.slice(0, 10)}</time>
+      </p>
+    </div>
+  </section>
+
+  <section class="tracker-method">
+    <div class="container">
+      <details open class="tracker-method-card">
+        <summary>
+          <span class="tracker-method-title">Methodology &amp; Disclaimer</span>
+          <span class="tracker-method-hint">click to collapse</span>
+        </summary>
+        <div class="tracker-method-body">
+          <h3>What this tracker shows</h3>
+          <p>Robertium is a novelty engine. This Prediction Ledger tracks accumulation of new PubMed citations after a fixed freeze date — it does NOT constitute direct proof of any hypothesis, does not promise clinical validity, and is not a clinical trial registry.</p>
+          <h3>Prediction date</h3>
+          <p>All predictions were frozen on <strong>2026-05-12</strong> (snapshot <code>v2_2026_05_12</code>). This is when the tracking baseline was established — not the date of original hypothesis generation.</p>
+          <h3>What "confirmation" means here</h3>
+          <p>A new confirmation = a PubMed citation matching the search query <code>{m.methodology.pubmed_match_criteria}</code> with a publication date after the freeze. This is a literature co-occurrence signal, not independent experimental replication.</p>
+          <h3>Evidence at prediction time</h3>
+          <p>Columns "A→B" and "B→C" show mediated-path evidence counts from the Robertium literature graph at prediction time. "Direct" shows direct drug→outcome co-occurrence at the same time. These numbers describe the hypothesis graph structure.</p>
+          <h3>Status thresholds</h3>
+          <ul>
+            <li><strong>pending</strong> — 0 new PMIDs since freeze</li>
+            <li><strong>partial_support</strong> — 1–2 new PMIDs</li>
+            <li><strong>strong_support</strong> — 3+ new PMIDs</li>
+          </ul>
+          <p class="tracker-method-note">No hypothesis descriptions on this page were generated by a language model. All text reflects structured database fields.</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="tracker-spotlight">
+    <div class="container">
+      <h2 class="tracker-spotlight-title">High Potential Spotlight</h2>
+      <p class="tracker-spotlight-sub">Novel candidates: verified non-tautological, drug indication not previously known</p>
+      <div class="tracker-spotlight-grid">
+        {topSpotlight.map(r => (
+          <div class="tracker-spotlight-card">
+            <div class="tracker-spotlight-badges">
+              <span class="tracker-badge tracker-badge--{r.status}">{r.status.replace('_', ' ')}</span>
+              <span class="tracker-qbadge tracker-qbadge--novel">novel candidate</span>
+            </div>
+            <p class="tracker-spotlight-hyp">
+              <strong>{r.drug}</strong> → <em>{r.mediator}</em> → {r.outcome}
+            </p>
+            <div class="tracker-spotlight-meta">
+              <span class="tracker-spotlight-domain">{r.domain_source} → {r.domain_target}</span>
+              <span class="tracker-spotlight-score">OT score {r.ot_nonliterature_score != null ? r.ot_nonliterature_score.toFixed(3) : '—'}</span>
+              <span class="tracker-spotlight-pmids">{r.current_pmid_count} new PMIDs</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="tracker-controls">
+    <div class="container">
+      <div class="tracker-controls-grid">
+        <input
+          type="search"
+          id="tracker-search"
+          class="tracker-input"
+          placeholder="Search drug, mediator, outcome, domain…"
+          aria-label="Search predictions"
+          autocomplete="off"
+        />
+        <fieldset class="tracker-chips" data-group="status" aria-label="Filter by status">
+          <legend class="tracker-chips-legend">Status</legend>
+          <label class="tracker-chip"><input type="checkbox" value="strong_support" checked /> Strong support</label>
+          <label class="tracker-chip"><input type="checkbox" value="partial_support" checked /> Partial support</label>
+          <label class="tracker-chip"><input type="checkbox" value="pending" checked /> Pending</label>
+        </fieldset>
+        <fieldset class="tracker-chips" data-group="quality" aria-label="Filter by quality">
+          <legend class="tracker-chips-legend">Quality</legend>
+          <label class="tracker-chip"><input type="checkbox" value="high" checked /> High</label>
+          <label class="tracker-chip"><input type="checkbox" value="mid" checked /> Mid</label>
+        </fieldset>
+        <fieldset class="tracker-chips" data-group="domain" id="tracker-domain-chips" aria-label="Filter by domain">
+          <legend class="tracker-chips-legend">Domain</legend>
+          {domainSources.map(d => (
+            <label class="tracker-chip"><input type="checkbox" value={d} checked /> {d.replace(/_/g, ' ')}</label>
+          ))}
+        </fieldset>
+        <button type="button" id="tracker-reset" class="tracker-reset">Reset filters</button>
+      </div>
+      <p class="tracker-controls-summary"><span id="tracker-count">{m.total}</span> shown</p>
+    </div>
+  </section>
+
+  <section class="tracker-table-wrap">
+    <div class="container">
+      <table class="tracker-table">
+        <thead>
+          <tr>
+            <th data-sort="status">Status</th>
+            <th data-sort="drug">Hypothesis (Drug → via Mediator → Outcome)</th>
+            <th data-sort="prediction_date">Prediction Date</th>
+            <th data-sort="current_pmid_count">New Confirmations</th>
+            <th>Evidence at Freeze (A→B / B→C / Direct)</th>
+            <th data-sort="baseline_trial_count">Baseline Trials</th>
+            <th data-sort="outreach_quality">Quality</th>
+            <th>Novelty</th>
+          </tr>
+        </thead>
+        <tbody id="tracker-tbody">
+          <tr><td colspan="8" class="tracker-loading">Loading…</td></tr>
+        </tbody>
+      </table>
+      <div id="tracker-pager" class="tracker-pager"></div>
+    </div>
+  </section>
+
+  <script type="application/json" id="tracker-data" set:html={JSON.stringify(data.rows)}></script>
+  <script is:inline>
+    (function () {
+      const dataEl = document.getElementById('tracker-data');
+      const rows = JSON.parse(dataEl.textContent || '[]');
+      const tbody = document.getElementById('tracker-tbody');
+      const countEl = document.getElementById('tracker-count');
+      const pager = document.getElementById('tracker-pager');
+      const searchEl = document.getElementById('tracker-search');
+      const resetEl = document.getElementById('tracker-reset');
+      const statusChips = document.querySelectorAll('.tracker-chips[data-group="status"] input');
+      const qualityChips = document.querySelectorAll('.tracker-chips[data-group="quality"] input');
+      const domainChips = document.querySelectorAll('.tracker-chips[data-group="domain"] input');
+
+      const PAGE_SIZE = 50;
+      const STATUS_RANK = { strong_support: 0, partial_support: 1, pending: 2 };
+      const QUALITY_RANK = { high: 0, mid: 1 };
+
+      let currentSort = { key: 'default', dir: 'desc' };
+      let currentPage = 0;
+      let filtered = rows.slice();
+
+      function getSelected(chips) {
+        return new Set(Array.from(chips).filter(c => c.checked).map(c => c.value));
+      }
+
+      function defaultSort(a, b) {
+        const p = (b.current_pmid_count || 0) - (a.current_pmid_count || 0);
+        if (p !== 0) return p;
+        return (b.score || 0) - (a.score || 0);
+      }
+
+      function applySort(arr) {
+        if (currentSort.key === 'default') return arr.sort(defaultSort);
+        const dir = currentSort.dir === 'asc' ? 1 : -1;
+        return arr.sort((a, b) => {
+          let av = a[currentSort.key];
+          let bv = b[currentSort.key];
+          if (currentSort.key === 'status') {
+            av = STATUS_RANK[av]; bv = STATUS_RANK[bv];
+          } else if (currentSort.key === 'quality_tier' || currentSort.key === 'outreach_quality') {
+            av = QUALITY_RANK[av]; bv = QUALITY_RANK[bv];
+          }
+          if (av == null) av = dir === 1 ? Infinity : -Infinity;
+          if (bv == null) bv = dir === 1 ? Infinity : -Infinity;
+          if (typeof av === 'string') return dir * av.localeCompare(bv);
+          return dir * (av - bv);
+        });
+      }
+
+      function applyFilters() {
+        const q = searchEl.value.trim().toLowerCase();
+        const sel = getSelected(statusChips);
+        const qua = getSelected(qualityChips);
+        const dom = getSelected(domainChips);
+        filtered = rows.filter(r => {
+          if (!sel.has(r.status)) return false;
+          if (!qua.has(r.quality_tier)) return false;
+          if (!dom.has(r.domain_source)) return false;
+          if (q) {
+            const hay = (
+              (r.drug || '') + ' ' + (r.mediator || '') + ' ' + (r.outcome || '') + ' ' +
+              (r.domain_source || '') + ' ' + (r.domain_target || '')
+            ).toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        filtered = applySort(filtered);
+        countEl.textContent = filtered.length.toLocaleString();
+        currentPage = 0;
+        render();
+      }
+
+      function statusBadge(s) {
+        const labels = { strong_support: 'strong support', partial_support: 'partial support', pending: 'pending' };
+        return '<span class="tracker-badge tracker-badge--' + s + '">' + (labels[s] || s) + '</span>';
+      }
+
+      function qualityBadge(q) {
+        return '<span class="tracker-qbadge tracker-qbadge--' + q + '">' + q + '</span>';
+      }
+
+      function noveltyBadge(n) {
+        const labels = { novel_candidate: 'novel', known_indication: 'known', not_assessed: '—' };
+        if (!n || n === 'not_assessed') return '<span class="tracker-nbadge tracker-nbadge--na">—</span>';
+        return '<span class="tracker-nbadge tracker-nbadge--' + n + '">' + (labels[n] || n) + '</span>';
+      }
+
+      function escapeHtml(s) {
+        if (s == null) return '';
+        return String(s).replace(/[&<>"']/g, c => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+      }
+
+      function pmidsList(arr) {
+        if (!arr || arr.length === 0) return '';
+        return '<ul class="tracker-pmid-list">' + arr.map(p =>
+          '<li><a href="https://pubmed.ncbi.nlm.nih.gov/' + encodeURIComponent(p.pmid) + '/" target="_blank" rel="noopener">PMID ' + escapeHtml(p.pmid) + '</a>'
+          + (p.title ? ' — ' + escapeHtml(p.title) : '')
+          + (p.pubdate ? ' <span class="tracker-pubdate">(' + escapeHtml(p.pubdate) + ')</span>' : '')
+          + '</li>'
+        ).join('') + '</ul>';
+      }
+
+      function render() {
+        const start = currentPage * PAGE_SIZE;
+        const slice = filtered.slice(start, start + PAGE_SIZE);
+        if (slice.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="tracker-empty">No results match the current filters.</td></tr>';
+          pager.innerHTML = '';
+          return;
+        }
+        tbody.innerHTML = slice.map(r => {
+          const newPmids = r.new_pmids_since_freeze || [];
+          const hasDetail = newPmids.length > 0;
+          const abCount = r.a_to_b_evidence_count != null ? r.a_to_b_evidence_count : '—';
+          const bcCount = r.b_to_c_evidence_count != null ? r.b_to_c_evidence_count : '—';
+          const dirCount = r.direct_a_to_c_count != null ? r.direct_a_to_c_count : '—';
+          const evidenceCell = '<span class="tracker-mono">' + abCount + ' / ' + bcCount + ' / ' + dirCount + '</span>';
+          const hyp = escapeHtml(r.drug) + ' <span class="tracker-via">via</span> ' + escapeHtml(r.mediator) + ' → ' + escapeHtml(r.outcome);
+          const detailsRow = hasDetail
+            ? '<tr class="tracker-detail-row" hidden><td colspan="8"><div class="tracker-detail">'
+              + '<h4>New PubMed confirmations since freeze</h4>' + pmidsList(newPmids)
+              + '</div></td></tr>'
+            : '';
+          return '<tr class="tracker-row' + (hasDetail ? ' tracker-row--expandable' : '') + '" data-id="' + r.hypothesis_id + '">'
+            + '<td>' + statusBadge(r.status) + '</td>'
+            + '<td class="tracker-hyp-cell"><strong>' + escapeHtml(r.drug) + '</strong>'
+              + ' <span class="tracker-via">via</span> ' + escapeHtml(r.mediator)
+              + ' → ' + escapeHtml(r.outcome)
+              + '<br><span class="tracker-domains">' + escapeHtml(r.domain_source) + ' → ' + escapeHtml(r.domain_target) + '</span>'
+              + '</td>'
+            + '<td class="tracker-mono">' + (r.prediction_date || '—') + '</td>'
+            + '<td class="tracker-mono tracker-pmid-count">' + (r.current_pmid_count || 0) + '</td>'
+            + '<td>' + evidenceCell + '</td>'
+            + '<td class="tracker-mono">' + (r.baseline_trial_count || 0) + '</td>'
+            + '<td>' + qualityBadge(r.outreach_quality || r.quality_tier) + '</td>'
+            + '<td>' + noveltyBadge(r.novelty) + '</td>'
+            + '</tr>' + detailsRow;
+        }).join('');
+
+        // Wire expand
+        tbody.querySelectorAll('.tracker-row--expandable').forEach(row => {
+          row.addEventListener('click', () => {
+            const next = row.nextElementSibling;
+            if (next && next.classList.contains('tracker-detail-row')) {
+              next.hidden = !next.hidden;
+              row.classList.toggle('tracker-row--open', !next.hidden);
+            }
+          });
+        });
+
+        // Pager
+        const pages = Math.ceil(filtered.length / PAGE_SIZE);
+        if (pages <= 1) { pager.innerHTML = ''; return; }
+        pager.innerHTML = ''
+          + '<button type="button" class="tracker-pager-btn" data-act="prev"' + (currentPage === 0 ? ' disabled' : '') + '>← Prev</button>'
+          + '<span class="tracker-pager-info">Page ' + (currentPage + 1) + ' of ' + pages + '</span>'
+          + '<button type="button" class="tracker-pager-btn" data-act="next"' + (currentPage >= pages - 1 ? ' disabled' : '') + '>Next →</button>';
+        pager.querySelectorAll('button').forEach(b => {
+          b.addEventListener('click', () => {
+            if (b.dataset.act === 'prev' && currentPage > 0) currentPage--;
+            if (b.dataset.act === 'next' && currentPage < pages - 1) currentPage++;
+            render();
+            window.scrollTo({ top: document.querySelector('.tracker-table-wrap').offsetTop - 40, behavior: 'smooth' });
+          });
+        });
+      }
+
+      document.querySelectorAll('th[data-sort]').forEach(th => {
+        th.classList.add('tracker-th-sortable');
+        th.addEventListener('click', () => {
+          const key = th.dataset.sort;
+          if (currentSort.key === key) {
+            currentSort.dir = currentSort.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            currentSort = { key, dir: 'desc' };
+          }
+          document.querySelectorAll('th[data-sort]').forEach(t => t.removeAttribute('data-active'));
+          th.setAttribute('data-active', currentSort.dir);
+          applyFilters();
+        });
+      });
+
+      searchEl.addEventListener('input', applyFilters);
+      statusChips.forEach(c => c.addEventListener('change', applyFilters));
+      qualityChips.forEach(c => c.addEventListener('change', applyFilters));
+      domainChips.forEach(c => c.addEventListener('change', applyFilters));
+      resetEl.addEventListener('click', () => {
+        searchEl.value = '';
+        statusChips.forEach(c => c.checked = true);
+        qualityChips.forEach(c => c.checked = true);
+        domainChips.forEach(c => c.checked = true);
+        currentSort = { key: 'default', dir: 'desc' };
+        document.querySelectorAll('th[data-sort]').forEach(t => t.removeAttribute('data-active'));
+        applyFilters();
+      });
+
+      applyFilters();
+    })();
+  </script>
+
+  <style is:global>
+    .tracker-hero { padding: var(--space-16) 0 var(--space-8); background: var(--bg-section); }
+    .tracker-hero h1 { margin: 0 0 var(--space-4); font-size: var(--text-3xl); color: var(--text-primary); }
+    .tracker-subtitle { color: var(--text-secondary); font-size: 1.1rem; line-height: 1.6; max-width: 760px; }
+    .tracker-subtitle code { font-family: ui-monospace, monospace; background: var(--bg-primary); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+
+    .tracker-stats { padding: var(--space-8) 0; background: var(--bg-primary); border-bottom: 1px solid #e2e8f0; }
+    .tracker-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-6); }
+    .tracker-stat { display: flex; flex-direction: column; gap: var(--space-1); }
+    .tracker-stat-num { font-size: var(--text-2xl); font-weight: var(--weight-bold); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+    .tracker-stat--strong { color: var(--state-success); }
+    .tracker-stat--partial { color: var(--state-warning); }
+    .tracker-stat--pending { color: var(--text-tertiary); }
+    .tracker-stat-label { font-size: 0.85rem; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+    .tracker-stats-foot { margin-top: var(--space-6); color: var(--text-tertiary); font-size: 0.9rem; }
+    .tracker-stats-foot code { font-family: ui-monospace, monospace; background: var(--bg-section); padding: 2px 6px; border-radius: 4px; }
+
+    .tracker-method { padding: var(--space-6) 0; background: var(--bg-section); }
+    .tracker-method-card { background: var(--bg-card); border: 1px solid #e2e8f0; border-radius: 8px; padding: var(--space-6); }
+    .tracker-method-card > summary { cursor: pointer; display: flex; justify-content: space-between; align-items: center; list-style: none; }
+    .tracker-method-card > summary::-webkit-details-marker { display: none; }
+    .tracker-method-title { font-size: 1.1rem; font-weight: var(--weight-semibold); color: var(--text-primary); }
+    .tracker-method-hint { font-size: 0.85rem; color: var(--text-tertiary); }
+    .tracker-method-body { margin-top: var(--space-4); color: var(--text-secondary); line-height: 1.7; }
+    .tracker-method-body h3 { margin: var(--space-4) 0 var(--space-2); font-size: 1rem; color: var(--text-primary); }
+    .tracker-method-body code { font-family: ui-monospace, monospace; background: var(--bg-section); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+    .tracker-method-body ul { margin: 0; padding-left: 1.2rem; }
+    .tracker-method-note { color: var(--text-tertiary); font-size: 0.9rem; font-style: italic; }
+
+    .tracker-spotlight { padding: var(--space-8) 0; background: var(--bg-primary); border-bottom: 1px solid #e2e8f0; }
+    .tracker-spotlight-title { font-size: var(--text-xl); font-weight: var(--weight-semibold); color: var(--text-primary); margin: 0 0 var(--space-1); }
+    .tracker-spotlight-sub { color: var(--text-tertiary); font-size: 0.9rem; margin: 0 0 var(--space-6); }
+    .tracker-spotlight-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-4); }
+    .tracker-spotlight-card { background: var(--bg-card); border: 1px solid #e2e8f0; border-radius: var(--radius-md); padding: var(--space-4); }
+    .tracker-spotlight-badges { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+    .tracker-spotlight-hyp { margin: 0 0 var(--space-2); font-size: 0.95rem; color: var(--text-primary); line-height: 1.5; }
+    .tracker-spotlight-meta { display: flex; gap: var(--space-3); flex-wrap: wrap; font-size: 0.82rem; color: var(--text-tertiary); }
+    .tracker-spotlight-domain { text-transform: lowercase; }
+
+    .tracker-controls { padding: var(--space-6) 0 var(--space-4); background: var(--bg-primary); position: sticky; top: 0; z-index: 5; border-bottom: 1px solid #e2e8f0; }
+    .tracker-controls-grid { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+    .tracker-input { flex: 1 1 240px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.95rem; }
+    .tracker-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; border: 0; padding: 0; margin: 0; }
+    .tracker-chips-legend { font-size: 0.8rem; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; margin-right: var(--space-2); }
+    .tracker-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; background: var(--bg-section); border: 1px solid #cbd5e1; border-radius: 999px; font-size: 0.85rem; cursor: pointer; }
+    .tracker-chip input { margin: 0; }
+    .tracker-reset { padding: 6px 12px; background: var(--bg-section); border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
+    .tracker-reset:hover { background: #e2e8f0; }
+    .tracker-controls-summary { margin-top: var(--space-2); color: var(--text-tertiary); font-size: 0.9rem; }
+
+    .tracker-table-wrap { padding: var(--space-4) 0 var(--space-16); }
+    .tracker-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    .tracker-table th { text-align: left; padding: 10px 12px; border-bottom: 2px solid #cbd5e1; color: var(--text-tertiary); font-weight: var(--weight-semibold); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+    .tracker-th-sortable { cursor: pointer; user-select: none; }
+    .tracker-th-sortable:hover { color: var(--accent); }
+    .tracker-th-sortable[data-active="asc"]::after { content: " ▲"; color: var(--accent); }
+    .tracker-th-sortable[data-active="desc"]::after { content: " ▼"; color: var(--accent); }
+    .tracker-table td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+    .tracker-table tr.tracker-row--expandable { cursor: pointer; }
+    .tracker-table tr.tracker-row--expandable:hover { background: var(--accent-bg); }
+    .tracker-table tr.tracker-row--open { background: var(--accent-bg); }
+    .tracker-mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, monospace; }
+    .tracker-loading, .tracker-empty { text-align: center; padding: var(--space-12); color: var(--text-tertiary); }
+    .tracker-hyp-cell { max-width: 360px; }
+    .tracker-domains { font-size: 0.78rem; color: var(--text-tertiary); text-transform: lowercase; margin-top: 2px; display: block; }
+    .tracker-via { color: var(--text-tertiary); font-size: 0.88em; }
+    .tracker-pmid-count { font-weight: var(--weight-semibold); }
+
+    .tracker-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.78rem; font-weight: var(--weight-semibold); white-space: nowrap; }
+    .tracker-badge--strong_support { background: var(--state-success-bg); color: var(--state-success); }
+    .tracker-badge--partial_support { background: var(--state-warning-bg); color: var(--state-warning); }
+    .tracker-badge--pending { background: var(--bg-section); color: var(--text-tertiary); }
+    .tracker-qbadge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 0.75rem; font-weight: var(--weight-semibold); }
+    .tracker-qbadge--high { background: var(--accent-light); color: var(--accent-hover); }
+    .tracker-qbadge--mid { background: var(--bg-section); color: var(--text-tertiary); }
+    .tracker-qbadge--novel { background: var(--accent-light); color: var(--accent-hover); }
+    .tracker-nbadge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 0.75rem; font-weight: var(--weight-semibold); }
+    .tracker-nbadge--novel_candidate { background: #d1fae5; color: #065f46; }
+    .tracker-nbadge--known_indication { background: #fee2e2; color: #991b1b; }
+    .tracker-nbadge--na { color: var(--text-tertiary); }
+
+    .tracker-detail { padding: var(--space-4); background: #fafafa; border-radius: 6px; }
+    .tracker-detail h4 { margin: 0 0 var(--space-2); font-size: 0.85rem; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+    .tracker-pmid-list { margin: 0 0 var(--space-4); padding-left: 1.2rem; font-size: 0.9rem; color: var(--text-secondary); }
+    .tracker-pmid-list a { color: var(--accent); text-decoration: none; }
+    .tracker-pmid-list a:hover { text-decoration: underline; }
+    .tracker-pubdate { color: var(--text-tertiary); font-size: 0.85rem; }
+
+    .tracker-pager { display: flex; justify-content: center; align-items: center; gap: var(--space-4); margin-top: var(--space-6); }
+    .tracker-pager-btn { padding: 6px 14px; background: var(--bg-card); border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
+    .tracker-pager-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .tracker-pager-btn:not(:disabled):hover { background: var(--accent-bg); }
+    .tracker-pager-info { color: var(--text-tertiary); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+
+    @media (max-width: 720px) {
+      .tracker-table { font-size: 0.85rem; }
+      .tracker-table th, .tracker-table td { padding: 8px 6px; }
+      .tracker-hyp-cell { max-width: 200px; }
+      .tracker-spotlight-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</Layout>
