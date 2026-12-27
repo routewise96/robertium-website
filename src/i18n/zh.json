@@ -211,7 +211,7 @@
     "s1h": "问题",
     "s1body": "<p>药物发现既慢又贵。一款新药平均需要 10–15 年和超过 20 亿美元才能上市。然而，许多可能带来新疗法的关联其实早已存在于已发表的文献中——它们只是淹没在每天发表的 4000+ 篇生物医学论文的噪声里。</p><p>药物再利用——为已获批药物寻找新用途——是更快、更便宜的替代方案。但系统性地发现再利用候选需要跨不同治疗领域阅读并连接成千上万篇论文中的证据。没有任何人类团队能在此规模上完成。</p><p>Robertium 正是为此而生。</p>",
     "s2h": "由谁打造",
-    "s2body": "<p>Robertium 由 Daniel Trofimov 作为独立开源项目构建与维护，在 <a href=\"https://github.com/routewise96/robertium\">github.com/routewise96/robertium</a> 持续提交，并在 <a href=\"{updatesUrl}\">/updates</a> 公开方法学日志。</p><p>我的背景是工程，而非生物医学。我从基础设施一侧切入这个问题：大规模结构化文献挖掘是一个可解的软件问题，而现有的开放工具在跨领域假说生成之前就止步了。每一个方法学决定都在公开进行，并吸纳比我更懂生物学的研究者的意见，社区的更正以提交（commit）的形式落地，而非悄无声息的修改。</p><p>Daniel 在 <a href=\"https://github.com/routewise96\">GitHub</a> 和 <a href=\"https://linkedin.com/in/danieltrofimov\">LinkedIn</a>。项目名以纪念我的父亲，他教会我：有意义的工作需要数年，耐心是一种修养。</p>",
+    "s2body": "<p>Robertium 由 Daniel Trofimov 作为独立开源项目构建与维护，在 <a href=\"https://github.com/routewise96/robertium\">github.com/routewise96/robertium</a> 持续提交，并在 <a href=\"{updatesUrl}\">/updates</a> 公开方法学日志。</p><p>我的背景是工程，而非生物医学。我从基础设施一侧切入这个问题：大规模结构化文献挖掘是一个可解的软件问题，而现有的开放工具在跨领域假说生成之前就止步了。每一个方法学决定都在公开进行，并吸纳比我更懂生物学的研究者的意见，社区的更正以提交（commit）的形式落地，而非悄无声息的修改。</p><p>Daniel 在 <a href=\"https://github.com/routewise96\">GitHub</a> 和 <a href=\"https://linkedin.com/in/danieltrofimov\">LinkedIn</a>。</p>",
     "s3h": "方法",
     "s3body": "<p>Robertium 阅读开放的生物医学文献，提取结构化论断，并运用一套 40 年历史的方法学——Don R. Swanson 的基于文献的发现——借助现代语言模型与知识图谱。</p><p>结果是：带有完整证据链的候选假说，可供专家评审与实验验证。不是预测，不是魔法——只是系统性地发现已存在于已发表研究中的关联。</p><p>详细方法学见 <a href=\"{methodUrl}\">/method</a>。</p>",
     "s4h": "为何开源",
